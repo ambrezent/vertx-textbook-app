@@ -123,17 +123,17 @@ class _MainPageState extends State<MainPage> {
       }
     }
 
-    return
-    //
-    //   canPop: false,
-    // onPopInvoked: (v){
-    // if(locator<PageProvider>().page == PageNames.home){
-    // MainWidget.showExitDialog();
-    // }else{
-    // locator<PageProvider>().setPage(PageNames.home);
-    // }
-    // },
-      Consumer<AppLanguageProvider>(
+    return PopScope(
+      canPop: false,
+      onPopInvoked: (didPop) {
+        if (didPop) return;
+        if (locator<PageProvider>().page == PageNames.home) {
+          MainWidget.showExitDialog();
+        } else {
+          locator<PageProvider>().setPage(PageNames.home);
+        }
+      },
+      child: Consumer<AppLanguageProvider>(
       builder: (context, languageProvider, _) {
 
         drawerController = AdvancedDrawerController();
@@ -291,6 +291,7 @@ class _MainPageState extends State<MainPage> {
           )
         );
       }
+    ),
     );
   }
 }

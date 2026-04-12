@@ -85,6 +85,16 @@ class _TeacherDrawerState extends State<TeacherDrawer> {
                       space(10),
                       _menuItem('My Students', Icons.people, 2),
                       space(10),
+                      _menuItem('Student Progress', Icons.trending_up, 6),
+                      space(10),
+                      _menuItem('Quizzes', Icons.quiz, 3),
+                      space(10),
+                      _menuItem('Assignments', Icons.assignment, 4),
+                      space(10),
+                      _menuItem('Notices', Icons.campaign, 5),
+                      space(10),
+                      _menuItem('My Profile', Icons.person, 7),
+                      space(10),
                     ],
                   ),
                 ),
@@ -93,7 +103,12 @@ class _TeacherDrawerState extends State<TeacherDrawer> {
               // Logout
               GestureDetector(
                 onTap: () async {
+                  // Clear ALL tokens and data
                   await TeacherAuthService.logout();
+                  await AppData.saveTextbookToken('');
+                  await AppData.saveTextbookUser('');
+                  await AppData.saveAccessToken('');
+                  await AppData.saveCurrency('');
                   if (mounted) {
                     nextRoute(RoleSelectionPage.pageName, isClearBackRoutes: true);
                   }

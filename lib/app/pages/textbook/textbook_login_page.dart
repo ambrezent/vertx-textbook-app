@@ -12,6 +12,7 @@ import 'package:webinar/app/providers/page_provider.dart';
 import 'package:webinar/common/enums/page_name_enum.dart';
 import 'package:webinar/app/services/textbook_service/textbook_auth_service.dart';
 import 'package:webinar/app/services/textbook_service/teacher_auth_service.dart';
+import 'package:webinar/app/pages/authentication_page/role_selection_page.dart';
 
 class TextbookLoginPage extends StatefulWidget {
   static const String pageName = '/textbook_login';
@@ -142,8 +143,7 @@ class _TextbookLoginPageState extends State<TextbookLoginPage> {
       canPop: false,
       onPopInvoked: (didPop) {
         if (!didPop) {
-          locator<PageProvider>().setPage(PageNames.home);
-          nextRoute('/landing');
+          nextRoute(RoleSelectionPage.pageName, isClearBackRoutes: true);
         }
       },
       child: directionality(
@@ -253,8 +253,7 @@ class _TextbookLoginPageState extends State<TextbookLoginPage> {
                           children: [
                             GestureDetector(
                               onTap: () {
-                                locator<PageProvider>().setPage(PageNames.home);
-                                nextRoute('/landing');
+                                nextRoute(RoleSelectionPage.pageName, isClearBackRoutes: true);
                               },
                               behavior: HitTestBehavior.opaque,
                               child: Text(

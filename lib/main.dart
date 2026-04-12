@@ -7,6 +7,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:webinar/app/pages/authentication_page/landing_page.dart';
 import 'package:webinar/app/pages/authentication_page/role_selection_page.dart';
 import 'package:webinar/app/pages/teacher/teacher_main_page.dart';
+import 'package:webinar/app/pages/teacher/teacher_textbook_detail_page.dart';
 import 'package:webinar/app/pages/authentication_page/login_page.dart';
 import 'package:webinar/app/pages/introduction_page/intro_page.dart';
 import 'package:webinar/app/pages/introduction_page/ip_empty_state_page.dart';
@@ -199,6 +200,8 @@ class MyApp extends StatelessWidget {
           LandingPage.pageName : (context) => const LandingPage(),
           RoleSelectionPage.pageName : (context) => const RoleSelectionPage(),
           TeacherMainPage.pageName : (context) => const TeacherMainPage(),
+          TeacherTextbookDetailPage.pageName : (context) => const TeacherTextbookDetailPage(),
+          TeacherChapterDetailPage.pageName : (context) => const TeacherChapterDetailPage(),
           LoginPage.pageName : (context) => const LoginPage(),
           RegisterPage.pageName : (context) => const RegisterPage(),
           VerifyCodePage.pageName : (context) => const VerifyCodePage(),

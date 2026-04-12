@@ -27,15 +27,18 @@ class TextbookAuthService {
 
         if (responseData['success'] == true && responseData['data'] != null) {
           final token = responseData['data']['token'];
-          
+
           // Save the token for future requests
           await AppData.saveTextbookToken(token);
 
-          // await AppData.saveTextbookUser(jsonEncode(responseData['data']['user']));
+          // Save user data if available
+          if (responseData['data']['user'] != null) {
+            await AppData.saveTextbookUser(jsonEncode(responseData['data']['user']));
+          }
           return true;
         }
       }
-      
+
       return false;
     } catch (e) {
       print('Textbook login error: $e');
@@ -58,6 +61,7 @@ class TextbookAuthService {
 
   static Future<void> logout() async {
     await AppData.saveTextbookToken('');
+    await AppData.saveTextbookUser('');
   }
 
   static Future<Map<String, String>> getHeaders() async {

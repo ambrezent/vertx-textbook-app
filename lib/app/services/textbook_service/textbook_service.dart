@@ -386,7 +386,26 @@ class TextbookService {
     }
   }
 
-  // 4.11 Get Student Quizzes (all quizzes across all subjects)
+  // 4.11 Get Student Notices
+  static Future<Map<String, dynamic>?> getStudentNotices() async {
+    try {
+      final headers = await TextbookAuthService.getHeaders();
+      final response = await getRawJson('${Constants.baseUrl}textbook/students/notices', headers: headers);
+
+      if (response.statusCode == 200) {
+        final responseData = jsonDecode(response.body);
+        if (responseData['success'] == true) {
+          return responseData['data'];
+        }
+      }
+      return null;
+    } catch (e) {
+      print('Error fetching student notices: $e');
+      return null;
+    }
+  }
+
+  // 4.12 Get Student Quizzes (all quizzes across all subjects)
   static Future<Map<String, dynamic>?> getStudentQuizzes() async {
     try {
       final headers = await TextbookAuthService.getHeaders();

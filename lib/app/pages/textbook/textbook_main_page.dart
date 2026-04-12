@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import 'package:webinar/app/pages/textbook/textbook_dashboard_page.dart';
 import 'package:webinar/app/pages/textbook/textbook_assignments_page.dart';
 import 'package:webinar/app/pages/textbook/textbook_quizzes_page.dart';
+import 'package:webinar/app/pages/textbook/textbook_notices_page.dart';
 import 'package:webinar/app/pages/textbook/text_home_page/textbook_home_page.dart';
 import 'package:webinar/app/providers/drawer_provider.dart';
 import 'package:webinar/app/providers/page_provider.dart';
@@ -116,11 +117,11 @@ class _TextBookMainPageState extends State<TextBookMainPage> {
     return PopScope(
       canPop: false,
       onPopInvoked: (v) {
-        if(locator<PageProvider>().page == PageNames.home) {
-          MainWidget.showExitDialog();
-        } else {
-          locator<PageProvider>().setPage(PageNames.home);
+        // If on a sub-page, go back to dashboard
+        if (locator<TextbookPageProvider>().currentPage != TextbookPageType.dashboard) {
+          locator<TextbookPageProvider>().goToDashboard();
         }
+        // On dashboard, do nothing (stay on page)
       },
       child: Consumer<AppLanguageProvider>(
         builder: (context, languageProvider, _) {
@@ -204,6 +205,8 @@ class _TextBookMainPageState extends State<TextBookMainPage> {
         return const TextbookAssignmentsPage();
       case TextbookPageType.quizzes:
         return const TextbookQuizzesPage();
+      case TextbookPageType.notices:
+        return const TextbookNoticesPage();
     }
   }
 }

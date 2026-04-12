@@ -9,6 +9,11 @@ import 'package:provider/provider.dart';
 import 'package:webinar/app/pages/teacher/teacher_dashboard_page.dart';
 import 'package:webinar/app/pages/teacher/teacher_textbooks_page.dart';
 import 'package:webinar/app/pages/teacher/teacher_students_page.dart';
+import 'package:webinar/app/pages/teacher/teacher_quizzes_page.dart';
+import 'package:webinar/app/pages/teacher/teacher_assignments_page.dart';
+import 'package:webinar/app/pages/teacher/teacher_notices_page.dart';
+import 'package:webinar/app/pages/teacher/teacher_student_engagement_page.dart';
+import 'package:webinar/app/pages/teacher/teacher_profile_page.dart';
 import 'package:webinar/app/providers/drawer_provider.dart';
 import 'package:webinar/app/providers/app_language_provider.dart';
 import 'package:webinar/app/widgets/main_widget/main_widget.dart';
@@ -19,6 +24,7 @@ import 'package:webinar/common/utils/object_instance.dart';
 import 'package:webinar/config/colors.dart';
 import 'package:webinar/locator.dart';
 import 'package:webinar/app/pages/teacher/teacher_drawer.dart';
+import 'package:webinar/app/pages/container_bg.dart';
 
 class TeacherMainPage extends StatefulWidget {
   static const String pageName = '/teacher_main';
@@ -30,12 +36,6 @@ class TeacherMainPage extends StatefulWidget {
 
 class _TeacherMainPageState extends State<TeacherMainPage> {
   int currentPageIndex = 0;
-
-  final List<Widget> pages = [
-    const TeacherDashboardPage(),
-    const TeacherTextbooksPage(),
-    const TeacherStudentsPage(),
-  ];
 
   @override
   void initState() {
@@ -50,15 +50,59 @@ class _TeacherMainPageState extends State<TeacherMainPage> {
     });
   }
 
+  Widget _buildPage() {
+    switch (currentPageIndex) {
+      case 0:
+        return TeacherDashboardPage(onNavigate: changePage);
+      case 1:
+        return const TeacherTextbooksPage();
+      case 2:
+        return const TeacherStudentsPage();
+      case 3:
+        return const TeacherQuizzesPage();
+      case 4:
+        return const TeacherAssignmentsPage();
+      case 5:
+        return const TeacherNoticesPage();
+      case 6:
+        return const TeacherStudentEngagementPage();
+      case 7:
+        return const TeacherProfilePage();
+      default:
+        return TeacherDashboardPage(onNavigate: changePage);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
       canPop: false,
-      onPopInvoked: (v) {
+      onPopInvoked: (didPop) {
+        if (didPop) return;
         if (currentPageIndex != 0) {
           setState(() => currentPageIndex = 0);
         } else {
-          MainWidget.showExitDialog();
+          // On dashboard, show exit confirmation
+          showDialog(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Exit'),
+              content: const Text('Do you want to go back?'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('No'),
+                ),
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    Navigator.of(context).pop();
+                  },
+                  child: const Text('Yes'),
+                ),
+              ],
+            ),
+          );
         }
       },
       child: Consumer<AppLanguageProvider>(
@@ -98,10 +142,7 @@ class _TeacherMainPageState extends State<TeacherMainPage> {
                     backgroundColor: Colors.transparent,
                     resizeToAvoidBottomInset: false,
                     extendBody: true,
-                    body: IndexedStack(
-                      index: currentPageIndex,
-                      children: pages,
-                    ),
+                    body: _buildPage(),
                   ),
                 ),
               ),

@@ -29,4 +29,17 @@ Future<http.Response> getRawJson(
   return http.Response.fromStream(streamedRes);
 }
 
+Future<http.Response> deleteRawJson(
+    String url,
+    {
+      Map<String, String>? headers,
+    }) async {
+  final req = http.Request('DELETE', Uri.parse(url));
+
+  if (headers != null) req.headers.addAll(headers);
+
+  final streamedRes = await req.send();
+  return http.Response.fromStream(streamedRes);
+}
+
 const apiKey = '1234';

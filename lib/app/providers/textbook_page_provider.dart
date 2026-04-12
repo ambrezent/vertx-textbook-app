@@ -5,6 +5,7 @@ enum TextbookPageType {
   textbookList,
   assignments,
   quizzes,
+  notices,
 }
 
 class TextbookPageProvider extends ChangeNotifier {
@@ -34,6 +35,11 @@ class TextbookPageProvider extends ChangeNotifier {
 
   void goToQuizzes() {
     _currentPage = TextbookPageType.quizzes;
+    notifyListeners();
+  }
+
+  void goToNotices() {
+    _currentPage = TextbookPageType.notices;
     notifyListeners();
   }
 }

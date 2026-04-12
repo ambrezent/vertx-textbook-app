@@ -31,6 +31,7 @@ class _ChapterContentPageState extends State<ChapterContentPage> {
   String? chapterTitle;
   ChapterContentModel? chapterContent;
   bool isLoading = false;
+  bool _isMarkedComplete = false;
 
   @override
   void initState() {
@@ -61,7 +62,11 @@ class _ChapterContentPageState extends State<ChapterContentPage> {
 
         // Update progress when viewing chapter
         if (content != null) {
-          _updateProgress(50, 'in-progress');
+          if (content.progress?.status == 'completed') {
+            _isMarkedComplete = true; // Already completed, don't re-trigger
+          } else {
+            _updateProgress(50, 'in-progress');
+          }
         }
       } catch (e) {
         setState(() {
@@ -79,6 +84,21 @@ class _ChapterContentPageState extends State<ChapterContentPage> {
         percentage,
         status,
       );
+    }
+  }
+
+  /// Called when a video finishes playing — auto-mark chapter as complete
+  void _onVideoCompleted() {
+    if (!_isMarkedComplete && mounted) {
+      _isMarkedComplete = true;
+      _updateProgress(100, 'completed');
+      setState(() {
+        if (chapterContent?.progress != null) {
+          chapterContent!.progress!.status = 'completed';
+          chapterContent!.progress!.percentage = 100;
+        }
+      });
+      showSnackBar(ErrorEnum.success, 'Chapter marked as complete!');
     }
   }
 
@@ -375,6 +395,7 @@ class _ChapterContentPageState extends State<ChapterContentPage> {
                 videoDurations: allDurations,
                 externalLinks: youtubeVimeoLinks,
                 title: media.description.isNotEmpty ? media.description : 'Video',
+                onVideoCompleted: _onVideoCompleted,
               ),
             ),
           );
@@ -388,6 +409,7 @@ class _ChapterContentPageState extends State<ChapterContentPage> {
                 url: ext.url,
                 source: ext.isYoutube ? 'youtube' : 'vimeo',
                 title: media.description.isNotEmpty ? media.description : 'Video',
+                onVideoCompleted: _onVideoCompleted,
               ),
             ),
           );
@@ -692,12 +714,14 @@ class _TextbookVideoPlayer extends StatefulWidget {
   final List<String> videoDurations;
   final List<ExternalVideo> externalLinks;
   final String title;
+  final VoidCallback? onVideoCompleted;
 
   const _TextbookVideoPlayer({
     required this.videoUrls,
     required this.videoDurations,
     this.externalLinks = const [],
     required this.title,
+    this.onVideoCompleted,
   });
 
   @override
@@ -709,6 +733,7 @@ class _TextbookVideoPlayerState extends State<_TextbookVideoPlayer> {
   ChewieController? _chewieController;
   int _currentIndex = 0;
   bool _isLoading = true;
+  bool _completionTriggered = false;
 
   @override
   void initState() {
@@ -729,6 +754,9 @@ class _TextbookVideoPlayerState extends State<_TextbookVideoPlayer> {
     );
 
     await _videoController.initialize();
+
+    // Listen for video completion
+    _videoController.addListener(_onVideoPositionChanged);
 
     _chewieController = ChewieController(
       videoPlayerController: _videoController,
@@ -754,8 +782,28 @@ class _TextbookVideoPlayerState extends State<_TextbookVideoPlayer> {
     });
   }
 
+  void _onVideoPositionChanged() {
+    if (_completionTriggered) return;
+
+    final position = _videoController.value.position;
+    final duration = _videoController.value.duration;
+
+    // Mark complete when video reaches 90% or finishes
+    if (duration.inSeconds > 0 &&
+        position.inSeconds >= (duration.inSeconds * 0.9).round()) {
+
+      // If this is the last video (or only video), trigger completion
+      final isLastVideo = _currentIndex >= widget.videoUrls.length - 1;
+      if (isLastVideo) {
+        _completionTriggered = true;
+        widget.onVideoCompleted?.call();
+      }
+    }
+  }
+
   @override
   void dispose() {
+    _videoController.removeListener(_onVideoPositionChanged);
     _videoController.dispose();
     _chewieController?.dispose();
     super.dispose();
@@ -947,16 +995,35 @@ class _ImageGalleryPage extends StatelessWidget {
 }
 
 /// Plays YouTube/Vimeo videos inside the app using PodVideoPlayerDev
-class _InAppExternalVideoPlayer extends StatelessWidget {
+class _InAppExternalVideoPlayer extends StatefulWidget {
   final String url;
   final String source; // 'youtube' or 'vimeo'
   final String title;
+  final VoidCallback? onVideoCompleted;
 
   const _InAppExternalVideoPlayer({
     required this.url,
     required this.source,
     required this.title,
+    this.onVideoCompleted,
   });
+
+  @override
+  State<_InAppExternalVideoPlayer> createState() => _InAppExternalVideoPlayerState();
+}
+
+class _InAppExternalVideoPlayerState extends State<_InAppExternalVideoPlayer> {
+  bool _completionTriggered = false;
+
+  @override
+  void dispose() {
+    // When user finishes watching external video and goes back, mark complete
+    if (!_completionTriggered) {
+      _completionTriggered = true;
+      widget.onVideoCompleted?.call();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -965,12 +1032,12 @@ class _InAppExternalVideoPlayer extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: Text(title, style: const TextStyle(fontSize: 16)),
+        title: Text(widget.title, style: const TextStyle(fontSize: 16)),
       ),
       body: Center(
         child: PodVideoPlayerDev(
-          url,
-          source,
+          widget.url,
+          widget.source,
           Constants.contentRouteObserver,
         ),
       ),

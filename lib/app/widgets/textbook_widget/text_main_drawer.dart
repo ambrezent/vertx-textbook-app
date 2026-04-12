@@ -4,6 +4,7 @@ import 'package:flutter_svg/svg.dart';
 import 'package:provider/provider.dart';
 import 'package:webinar/app/pages/authentication_page/login_page.dart';
 import 'package:webinar/app/pages/authentication_page/landing_page.dart';
+import 'package:webinar/app/pages/authentication_page/role_selection_page.dart';
 import 'package:webinar/app/pages/main_page/home_page/certificates_page/certificates_page.dart';
 import 'package:webinar/app/pages/main_page/home_page/assignments_page/assignments_page.dart';
 import 'package:webinar/app/pages/main_page/home_page/financial_page/financial_page.dart';
@@ -242,6 +243,13 @@ class _TextbookMainDrawerState extends State<TextbookMainDrawer> {
 
                           space(10),
 
+                          menuItem('Notices', AppAssets.notificationSvg, (){
+                            locator<TextbookPageProvider>().goToNotices();
+                            drawerController.hideDrawer();
+                          }),
+
+                          space(10),
+
                         ],
                       ),
                     )
@@ -250,159 +258,38 @@ class _TextbookMainDrawerState extends State<TextbookMainDrawer> {
                   space(10),
                   
 
-                  Container(
-                    width: getSize().width,
-                    margin: const EdgeInsets.only(bottom: 40),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                  // Logout button - visible and clear
+                  GestureDetector(
+                    onTap: () async {
+                      drawerController.hideDrawer();
 
-                        // login + language
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
+                      // Clear ALL tokens and data
+                      await TextbookAuthService.logout();
+                      await AppData.saveTextbookUser('');
+                      await AppData.saveAccessToken('');
+                      await AppData.saveTeacherToken('');
+                      await AppData.saveTeacherUser('');
+                      await AppData.saveCurrency('');
+                      AppDataBase.clearBox();
+                      locator<UserProvider>().clearAll();
 
-                            // language
-                            GestureDetector(
-                              onTap: () async {
-                                MainWidget.showLanguageDialog();
-                              },
-                              behavior: HitTestBehavior.opaque,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                            
-                                  ClipRRect(
-                                    borderRadius: borderRadius(),
-                                    child: Image.asset(
-                                      '${AppAssets.flags}${locator<AppLanguage>().currentLanguage}.png',
-                                      width: 21,
-                                      height: 20,
-                                      fit: BoxFit.cover,
-                                    ),
-                                  ),
-                            
-                                  space(0,width: 6),
-                            
-                                  Text(
-                                    locator<AppLanguage>().appLanguagesData[locator<AppLanguage>().appLanguagesData.indexWhere((element) => element.code!.toLowerCase() == locator<AppLanguage>().currentLanguage.toLowerCase())].name ?? '',
-                                    style: style12Regular().copyWith(color: Colors.white),
-                                  ),
-                            
-                                  space(0,width: 6),
-                                  
-                                  Icon(Icons.keyboard_arrow_down_rounded,color: Colors.white.withOpacity(.6),)
-                                ],
-                              ),
-                            ),
+                      await Future.delayed(const Duration(milliseconds: 200));
 
-
-                            // line
-                            Container(
-                              margin: padding(horizontal: 8),
-                              width: 1.5,
-                              height: 18,
-                              color: Colors.white.withOpacity(.5),
-                            ),
-                            
-
-                            GestureDetector(
-                              onTap: () async {
-
-                                if(textbookToken.isNotEmpty){
-                                  // Textbook user logout
-                                  drawerController.hideDrawer();
-                                  
-                                  await TextbookAuthService.logout();
-                                  await Future.delayed(const Duration(milliseconds: 200));
-                                  
-                                  // Navigate back to landing page
-                                  nextRoute(LandingPage.pageName, isClearBackRoutes: true);
-                                  
-                                }else if(token.isNotEmpty){
-                                  // LMS user logout
-                                  drawerController.hideDrawer();
-                                  
-                                  UserService.logout();
-                                  await Future.delayed(const Duration(milliseconds: 200));
-
-                                  await AppData.saveCurrency('');
-                                  AppData.saveAccessToken('');
-                                  AppDataBase.clearBox();
-
-                                  
-                                  locator<UserProvider>().clearAll();
-                                  locator<AppLanguageProvider>().changeState();
-
-                                }else{
-                                  AppData.saveAccessToken('');
-                                  nextRoute(LoginPage.pageName, isClearBackRoutes: true);
-                                }
-                              },
-                              behavior: HitTestBehavior.opaque,
-                              child: SizedBox(
-                                
-                                height: 35,
-                                width: 45,
-                                child: Center(
-                                  child: Text(
-                                    (token.isNotEmpty || textbookToken.isNotEmpty)
-                                      ? appText.logOut
-                                      : appText.login,
-                                    style: style12Regular().copyWith(color: Colors.white, height: .8),
-                                  ),
-                                ),
-                              ),
-                            )
-
-                          ],
-                        ),
-
-                        space(12),
-
-                        if(token.isNotEmpty && (PublicData.apiConfigData?['multi_currency'] ?? false))...{
-
-                          // currency
-                          GestureDetector(
-                            onTap: (){
-                              MainWidget.showCurrencyDialog();
-                            },
-                            behavior: HitTestBehavior.opaque,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                          
-                                Container(
-                                  width: 21,
-                                  height: 21,
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withOpacity(.2),
-                                    borderRadius: borderRadius(radius: 5)
-                                  ),
-                                  alignment: Alignment.center,
-
-                                  child: Text(
-                                    CurrencyUtils.getSymbol(CurrencyUtils.userCurrency),
-                                    style: style12Regular().copyWith(color: Colors.white,height: 1),
-                                  ),
-                                ),
-                          
-                                space(0,width: 6),
-                          
-                                Text(
-                                  CurrencyUtils.userCurrency,
-                                  style: style12Regular().copyWith(color: Colors.white),
-                                ),
-                          
-                                space(0,width: 6),
-                                
-                                Icon(Icons.keyboard_arrow_down_rounded,color: Colors.white.withOpacity(.6),)
-                              ],
-                            ),
+                      // Always go to role selection
+                      nextRoute(RoleSelectionPage.pageName, isClearBackRoutes: true);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 40),
+                      child: Row(
+                        children: [
+                          Icon(Icons.logout, color: Colors.red[400], size: 20),
+                          space(0, width: 8),
+                          Text(
+                            'Log Out',
+                            style: style14Regular().copyWith(color: Colors.red[400]),
                           ),
-                        }
-
-                      ],
+                        ],
+                      ),
                     ),
                   )
             
