@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:webinar/app/services/textbook_service/teacher_service.dart';
 import 'package:webinar/common/common.dart';
+import 'package:webinar/common/utils/html_utils.dart';
 import 'package:webinar/config/colors.dart';
 import 'package:webinar/config/styles.dart';
 
@@ -52,6 +53,8 @@ class _TeacherAssignmentSubmissionsPageState
     final gradeController = TextEditingController();
     final feedbackController = TextEditingController();
     final maxGrade = assignmentData?['max_grade'] ?? submission['max_grade'] ?? 100;
+    final passGrade = assignmentData?['pass_grade'] ?? 0;
+    String selectedStatus = submission['status'] == 'submitted' ? 'passed' : (submission['status'] ?? 'passed');
     bool isSubmitting = false;
 
     showModalBottomSheet(
@@ -101,6 +104,15 @@ class _TeacherAssignmentSubmissionsPageState
                     controller: gradeController,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: (value) {
+                      final grade = double.tryParse(value);
+                      if (grade != null) {
+                        final passThreshold = passGrade is int ? passGrade.toDouble() : (passGrade as double);
+                        setSheetState(() {
+                          selectedStatus = grade >= passThreshold ? 'passed' : 'failed';
+                        });
+                      }
+                    },
                     decoration: InputDecoration(
                       hintText: 'Enter grade',
                       hintStyle:
@@ -120,6 +132,38 @@ class _TeacherAssignmentSubmissionsPageState
                       contentPadding: const EdgeInsets.symmetric(
                           horizontal: 14, vertical: 12),
                     ),
+                  ),
+                  space(16),
+                  Text('Status', style: style12Bold()),
+                  space(8),
+                  DropdownButtonFormField<String>(
+                    value: selectedStatus,
+                    decoration: InputDecoration(
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: Colors.grey[300]!),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: Colors.grey[300]!),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(color: Colors.purple),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'passed', child: Text('Pass')),
+                      DropdownMenuItem(value: 'failed', child: Text('Fail')),
+                      DropdownMenuItem(value: 'resubmit', child: Text('Resubmit')),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) {
+                        setSheetState(() => selectedStatus = value);
+                      }
+                    },
                   ),
                   space(16),
                   Text('Feedback', style: style12Bold()),
@@ -185,6 +229,7 @@ class _TeacherAssignmentSubmissionsPageState
                                 submission['id'],
                                 grade: grade,
                                 feedback: feedback,
+                                status: selectedStatus,
                               );
 
                               setSheetState(() => isSubmitting = false);
@@ -257,21 +302,29 @@ class _TeacherAssignmentSubmissionsPageState
             if (!isLoading && summary.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
                     _summaryChip(
                       'Total: ${summary['total'] ?? 0}',
                       Colors.purple,
                     ),
-                    const SizedBox(width: 10),
                     _summaryChip(
-                      'Graded: ${summary['graded'] ?? 0}',
+                      'Passed: ${summary['passed'] ?? 0}',
                       Colors.green,
                     ),
-                    const SizedBox(width: 10),
+                    _summaryChip(
+                      'Failed: ${summary['failed'] ?? 0}',
+                      Colors.red,
+                    ),
+                    _summaryChip(
+                      'Resubmit: ${summary['resubmit'] ?? 0}',
+                      Colors.orange,
+                    ),
                     _summaryChip(
                       'Pending: ${summary['pending'] ?? 0}',
-                      Colors.orange,
+                      Colors.blue,
                     ),
                   ],
                 ),
@@ -301,14 +354,7 @@ class _TeacherAssignmentSubmissionsPageState
                         )
                       : RefreshIndicator(
                           onRefresh: _loadSubmissions,
-                          child: ListView.builder(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            itemCount: submissions.length,
-                            itemBuilder: (context, index) {
-                              final sub = submissions[index];
-                              return _buildSubmissionCard(sub);
-                            },
-                          ),
+                          child: _buildSectionedList(),
                         ),
             ),
           ],
@@ -317,12 +363,114 @@ class _TeacherAssignmentSubmissionsPageState
     );
   }
 
+  /// Splits submissions into "Not Graded" (awaiting teacher review) and
+  /// "Graded" (passed/failed/resubmit) sections, matching the web panel.
+  Widget _buildSectionedList() {
+    bool isGradedStatus(String s) =>
+        s == 'passed' || s == 'failed' || s == 'resubmit';
+
+    final notGraded = submissions.where((s) {
+      final st = (s['status'] ?? '').toString().toLowerCase();
+      return !isGradedStatus(st);
+    }).toList();
+
+    final graded = submissions.where((s) {
+      final st = (s['status'] ?? '').toString().toLowerCase();
+      return isGradedStatus(st);
+    }).toList();
+
+    return ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      children: [
+        if (notGraded.isNotEmpty) ...[
+          _buildSectionHeader(
+            icon: Icons.access_time,
+            label: 'Not Graded',
+            count: notGraded.length,
+            color: Colors.blue,
+          ),
+          ...notGraded.map((s) => _buildSubmissionCard(s as Map<String, dynamic>)),
+          const SizedBox(height: 8),
+        ],
+        if (graded.isNotEmpty) ...[
+          _buildSectionHeader(
+            icon: Icons.check_circle,
+            label: 'Graded',
+            count: graded.length,
+            color: Colors.green,
+          ),
+          ...graded.map((s) => _buildSubmissionCard(s as Map<String, dynamic>)),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildSectionHeader({
+    required IconData icon,
+    required String label,
+    required int count,
+    required Color color,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(top: 4, bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: color, size: 18),
+          const SizedBox(width: 8),
+          Text(label, style: style14Bold().copyWith(color: color)),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              '$count',
+              style: style12Bold().copyWith(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSubmissionCard(Map<String, dynamic> sub) {
     final status = (sub['status'] ?? '').toString().toLowerCase();
-    final isGraded = status == 'graded';
-    final statusColor = isGraded ? Colors.green : Colors.orange;
-    final statusLabel =
-        isGraded ? 'Graded' : (status.isEmpty ? 'Pending' : status[0].toUpperCase() + status.substring(1));
+    final bool isGraded = status == 'passed' || status == 'failed' || status == 'resubmit';
+
+    Color statusColor;
+    String statusLabel;
+    IconData statusIcon;
+
+    switch (status) {
+      case 'passed':
+        statusColor = Colors.green;
+        statusLabel = 'Passed';
+        statusIcon = Icons.check_circle;
+        break;
+      case 'failed':
+        statusColor = Colors.red;
+        statusLabel = 'Failed';
+        statusIcon = Icons.cancel;
+        break;
+      case 'resubmit':
+        statusColor = Colors.orange;
+        statusLabel = 'Resubmit';
+        statusIcon = Icons.replay;
+        break;
+      case 'submitted':
+      default:
+        statusColor = Colors.blue;
+        statusLabel = status == 'submitted' ? 'Submitted' : 'Pending';
+        statusIcon = Icons.access_time;
+        break;
+    }
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -369,9 +517,16 @@ class _TeacherAssignmentSubmissionsPageState
                   color: statusColor.withOpacity(0.1),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Text(
-                  statusLabel,
-                  style: style12Bold().copyWith(color: statusColor),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(statusIcon, color: statusColor, size: 14),
+                    const SizedBox(width: 4),
+                    Text(
+                      statusLabel,
+                      style: style12Bold().copyWith(color: statusColor),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -382,11 +537,11 @@ class _TeacherAssignmentSubmissionsPageState
             space(10),
             Row(
               children: [
-                Icon(Icons.grade, size: 16, color: Colors.green[600]),
+                Icon(Icons.grade, size: 16, color: statusColor),
                 const SizedBox(width: 4),
                 Text(
                   'Grade: ${sub['grade']}/${sub['max_grade'] ?? assignmentData?['max_grade'] ?? ''}',
-                  style: style12Bold().copyWith(color: Colors.green[700]),
+                  style: style12Bold().copyWith(color: statusColor),
                 ),
               ],
             ),
@@ -397,7 +552,7 @@ class _TeacherAssignmentSubmissionsPageState
               sub['description'].toString().isNotEmpty) ...[
             space(8),
             Text(
-              sub['description'],
+              HtmlUtils.stripTags(sub['description']),
               style: style12Regular().copyWith(color: Colors.grey[700]),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -427,8 +582,8 @@ class _TeacherAssignmentSubmissionsPageState
             ),
           ],
 
-          // Grade button
-          if (!isGraded) ...[
+          // Grade / Update button
+          if (status == 'submitted') ...[
             space(12),
             SizedBox(
               width: double.infinity,
@@ -439,6 +594,24 @@ class _TeacherAssignmentSubmissionsPageState
                 style: OutlinedButton.styleFrom(
                   foregroundColor: Colors.purple,
                   side: const BorderSide(color: Colors.purple),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+              ),
+            ),
+          ] else if (isGraded) ...[
+            space(12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => _showGradeBottomSheet(sub),
+                icon: const Icon(Icons.edit, size: 18),
+                label: Text('Update', style: style12Bold()),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.grey[700],
+                  side: BorderSide(color: Colors.grey[400]!),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),

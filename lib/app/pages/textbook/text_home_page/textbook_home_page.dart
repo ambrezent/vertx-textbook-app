@@ -1,85 +1,67 @@
-import 'dart:io';
-
-import 'package:flutter/foundation.dart';
+import 'dart:convert';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/svg.dart';
-import 'package:glass_kit/glass_kit.dart';
-import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
-import 'package:webinar/app/pages/textbook/text_home_page/search_page/suggested_search_page.dart';
-import 'package:webinar/app/providers/drawer_provider.dart';
-import 'package:webinar/app/providers/textbook_page_provider.dart';
 import 'package:webinar/app/models/textbook_model.dart';
-import 'package:webinar/app/services/textbook_service/textbook_service.dart';
+import 'package:webinar/app/pages/textbook/text_home_page/search_page/suggested_search_page.dart';
 import 'package:webinar/app/pages/textbook/text_home_page/textbook_course_page.dart';
+import 'package:webinar/app/providers/textbook_page_provider.dart';
+import 'package:webinar/app/services/textbook_service/textbook_service.dart';
 import 'package:webinar/common/common.dart';
-import 'package:webinar/common/components.dart';
-import 'package:webinar/common/utils/app_text.dart';
-import 'package:webinar/config/assets.dart';
+import 'package:webinar/common/data/app_data.dart';
+import 'package:webinar/common/utils/html_utils.dart';
+import 'package:webinar/common/utils/object_instance.dart';
 import 'package:webinar/config/colors.dart';
 import 'package:webinar/config/styles.dart';
-import '../../../../common/utils/object_instance.dart';
-import '../../../../locator.dart';
-import '../../../providers/app_language_provider.dart';
-import '../../../widgets/main_widget/main_widget.dart';
+import 'package:webinar/locator.dart';
 
+/// Student "My Textbooks" page — redesigned to match the new textbook detail
+/// page visual language (purple gradient hero, subject filter chips, modern
+/// two-column card grid).
 class TextbookHomePage extends StatefulWidget {
   static const String pageName = '/textbook_home';
-  
+
   const TextbookHomePage({super.key});
 
   @override
   State<TextbookHomePage> createState() => _TextbookHomePageState();
 }
 
-class _TextbookHomePageState extends State<TextbookHomePage> with TickerProviderStateMixin {
-  TextEditingController searchController = TextEditingController();
-  FocusNode searchNode = FocusNode();
-
-  late AnimationController appBarController;
-  late Animation<double> appBarAnimation;
-
-  double appBarHeight = 180;
-
+class _TextbookHomePageState extends State<TextbookHomePage> {
   bool isLoadingTextbooks = false;
   List<TextbookModel> textbooks = [];
   List<TextbookModel> filteredTextbooks = [];
   List<SubjectModel> subjects = [];
   SubjectModel? selectedSubject;
+  String studentName = 'Student';
 
   @override
   void initState() {
     super.initState();
+    _loadUser();
     _getData();
-
-    appBarController = AnimationController(vsync: this,duration: const Duration(milliseconds: 200));
-    appBarAnimation = Tween<double>(
-      begin: 140 + MediaQuery.of(navigatorKey.currentContext!).viewPadding.top,
-      end: 70 + MediaQuery.of(navigatorKey.currentContext!).viewPadding.top,
-    ).animate(appBarController);
-
-    searchController.addListener(() {
-      _filterTextbooks();
-    });
   }
 
-  @override
-  void dispose() {
-    searchController.dispose();
-    searchNode.dispose();
-    super.dispose();
+  Future<void> _loadUser() async {
+    final userData = await AppData.getTextbookUser();
+    if (userData.isNotEmpty) {
+      try {
+        final userJson = jsonDecode(userData);
+        final name = userJson['name'] ??
+            userJson['full_name'] ??
+            userJson['student_temp_full_name'];
+        if (name != null && name.toString().isNotEmpty) {
+          setState(() => studentName = name.toString());
+        }
+      } catch (_) {}
+    }
   }
 
   Future<void> _getData() async {
-    setState(() {
-      isLoadingTextbooks = true;
-    });
-
+    setState(() => isLoadingTextbooks = true);
     try {
-      // Use the new API with progress tracking
       final textbooksData = await TextbookService.getTextbooksWithProgress();
       final subjectsData = await TextbookService.getSubjects();
-
       setState(() {
         textbooks = textbooksData;
         filteredTextbooks = textbooksData;
@@ -87,26 +69,9 @@ class _TextbookHomePageState extends State<TextbookHomePage> with TickerProvider
         isLoadingTextbooks = false;
       });
     } catch (e) {
-      setState(() {
-        isLoadingTextbooks = false;
-      });
+      debugPrint('Error loading textbooks: $e');
+      setState(() => isLoadingTextbooks = false);
     }
-  }
-
-  void _filterTextbooks() {
-    final query = searchController.text.toLowerCase();
-
-    setState(() {
-      if (query.isEmpty) {
-        filteredTextbooks = textbooks;
-      } else {
-        filteredTextbooks = textbooks.where((textbook) {
-          return textbook.title.toLowerCase().contains(query) ||
-                 textbook.description.toLowerCase().contains(query) ||
-                 textbook.standardName.toLowerCase().contains(query);
-        }).toList();
-      }
-    });
   }
 
   void _filterBySubject(SubjectModel? subject) {
@@ -115,489 +80,474 @@ class _TextbookHomePageState extends State<TextbookHomePage> with TickerProvider
       if (subject == null) {
         filteredTextbooks = textbooks;
       } else {
-        filteredTextbooks = textbooks.where((textbook) {
-          return textbook.subjectId == subject.id;
-        }).toList();
+        filteredTextbooks =
+            textbooks.where((t) => t.subjectId == subject.id).toList();
       }
     });
   }
 
+  // ─── Aggregated progress across the student's textbooks ───
+  double get _overallProgress {
+    if (textbooks.isEmpty) return 0;
+    double sum = 0;
+    int count = 0;
+    for (final t in textbooks) {
+      if (t.progressPercentage != null) {
+        sum += t.progressPercentage!;
+        count++;
+      }
+    }
+    if (count == 0) return 0;
+    return sum / count;
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Consumer<AppLanguageProvider>(
-      builder: (context, languageProvider, _) {
-        return Consumer<DrawerProvider>(
-          builder: (context, drawerProvider, _) {
-            return ClipRRect(
-              borderRadius: borderRadius(radius: drawerProvider.isOpenDrawer ? 35 : 0),
-              child: Scaffold(
-                backgroundColor: backgroundWhite(),
-                body: Column(
-                  children: [
-                    // App Bar
-                    SizedBox(
-                        height: appBarHeight,
-                        child: _buildAppBar()),
-
-                    // Body
-                    Expanded(
-                      child: RefreshIndicator(
-                        onRefresh: _getData,
-                        child: SingleChildScrollView(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: padding(horizontal: 25, vertical: 0),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              space(5),
-                              // Subject Filter
-                              if (subjects.isNotEmpty) ...[
-                                _buildSubjectFilter(),
-                              ],
-
-                              // Textbooks Grid
-                              _buildTextbooksGrid(),
-                            ],
-                          ),
-                        ),
-                      ),
+    return Scaffold(
+      backgroundColor: const Color(0xFFF7F8FA),
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: _getData,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverToBoxAdapter(child: _topBar()),
+              SliverToBoxAdapter(child: _hero()),
+              SliverToBoxAdapter(child: _searchBar()),
+              if (subjects.isNotEmpty)
+                SliverToBoxAdapter(child: _subjectFilter()),
+              if (isLoadingTextbooks)
+                const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (filteredTextbooks.isEmpty)
+                SliverFillRemaining(
+                    hasScrollBody: false, child: _emptyState())
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                  sliver: SliverGrid(
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      childAspectRatio: 0.66,
                     ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildAppBar() {
-    return AnimatedBuilder(
-        animation: appBarAnimation,
-        builder: (context, child) {
-
-          return GlassContainer.clearGlass(
-          blur: 3,
-          width: getSize().width,
-          margin: const EdgeInsets.only(left: 10, right: 10, top: 10),
-          borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(40),
-              bottom: Radius.circular(40)
-          ),
-          color: appBarBg().withOpacity(0.8),
-          child: Padding(
-            padding: padding(),
-            child: Column(
-              children: [
-                // app bar
-                Container(
-                  width: getSize().width,
-                  margin: EdgeInsets.only(top: (!kIsWeb && Platform.isIOS) ? MediaQuery.of(context).viewPadding.top + 6 : MediaQuery.of(context).viewPadding.top + 12),
-                  child: Row(
-                    children: [
-
-                      // back button to dashboard
-                      GestureDetector(
-                        onTap: () {
-                          locator<TextbookPageProvider>().goToDashboard();
-                        },
-                        behavior: HitTestBehavior.opaque,
-                        child: Container(
-                          decoration: const BoxDecoration(
-                              color: Colors.white,
-                              shape: BoxShape.circle
-                          ),
-                          width: 40,
-                          height: 40,
-                          margin: const EdgeInsets.only(right: 5),
-                          alignment: Alignment.center,
-                          child: const Icon(Icons.arrow_back, color: Colors.black),
-                        ),
-                      ),
-                      space(0,width: 4),
-                      // title
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-
-                            // username
-                            Row(
-                              mainAxisSize: MainAxisSize.max,
-                              children: [
-                                Container(
-                                  constraints: BoxConstraints(
-                                      maxWidth: getSize().width * .4,
-                                      minWidth: getSize().width * .1
-                                  ),
-                                  child: Text("Vertx Textbooks",
-                                    style: TextStyle(color: greyText(), fontWeight: FontWeight.w400),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-
-                                // if(token.isNotEmpty)...{
-                                //   SvgPicture.asset(AppAssets.hiSvg),
-                                // }
-                              ],
-                            ),
-                            const SizedBox(height: 2,),
-                            Text('John Doe',
-                              style: const TextStyle(color: Colors.black, height: 1, fontWeight: FontWeight.w600),
-                            ),
-
-                          ],
-                        ),
-                      ),
-
-                      // basket and notification
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-
-
-                          // notification
-                          MainWidget.menuButton(
-                              'assets/image/svg/Bell.svg',
-                              false,
-                              //userProvider.notification.where((element) => element.status == 'unread').isNotEmpty,
-                              Colors.black,
-                              Colors.white,
-                                  (){
-                                // nextRoute(NotificationPage.pageName);
-                              }
-                          )
-                        ],
-                      )
-
-
-                    ],
-                  ),
-                ),
-
-                const Spacer(),
-
-                AnimatedCrossFade(
-                  firstChild: Column(
-                    children: [
-
-                      input(searchController, searchNode, 'Search textbooks...', iconPathLeft: AppAssets.searchSvg, isReadOnly: true, onTap: (){
-                        nextRoute(SuggestedSearchPage.pageName);
-                      }),
-                      space(16)
-                    ],
-                  ),
-                  secondChild: SizedBox(width: getSize().width),
-
-                  crossFadeState: (appBarAnimation.value < (140 + MediaQuery.of(navigatorKey.currentContext!).viewPadding.top))
-                      ? CrossFadeState.showSecond
-                      : CrossFadeState.showFirst,
-
-                  duration: const Duration(milliseconds: 200),
-                ),
-                space(2)
-              ],
-            ),
-          ),
-        );
-      }
-    );
-  }
-
-
-  Widget _buildSubjectFilter() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Categories',
-          style: style16Medium(),
-        ),
-        space(10),
-        SizedBox(
-          height: 30,
-          child: ListView(
-            padding: EdgeInsets.zero,
-            scrollDirection: Axis.horizontal,
-            children: [
-              // All Subjects
-              GestureDetector(
-                onTap: () => _filterBySubject(null),
-                child: Container(
-                  margin: const EdgeInsets.only(right: 10),
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 0),
-                  decoration: BoxDecoration(
-                    color: selectedSubject == null ? purplePrimary() : greyF0,
-                    borderRadius: borderRadius(radius: 16),
-                  ),
-                  child: Center(
-                    child: Text(
-                      'All',
-                      style: style14Regular().copyWith(
-                        color: selectedSubject == null ? Colors.white : greyText(),
-                        height: 1.0
-                      ),
+                    delegate: SliverChildBuilderDelegate(
+                      (_, i) => _textbookCard(filteredTextbooks[i]),
+                      childCount: filteredTextbooks.length,
                     ),
                   ),
                 ),
-              ),
-
-              // Subject List
-              ...subjects.map((subject) {
-                return GestureDetector(
-                  onTap: () => _filterBySubject(subject),
-                  child: Container(
-                    margin: const EdgeInsets.only(right: 10),
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 0),
-                    decoration: BoxDecoration(
-                      color: selectedSubject?.id == subject.id ? purplePrimary() : greyF0,
-                      border: Border.all(color: Colors.grey, width: 1.0),
-                      borderRadius: borderRadius(radius: 16),
-                    ),
-                    child: Center(
-                      child: Text(
-                        subject.title,
-                        style: style14Regular().copyWith(
-                          color: selectedSubject?.id == subject.id ? Colors.white : greyText(),
-                            height: 1.0
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
             ],
           ),
         ),
-      ],
-    );
-  }
-
-  Widget _buildTextbooksGrid() {
-    if (isLoadingTextbooks) {
-      return _buildShimmerGrid();
-    }
-
-    if (filteredTextbooks.isEmpty) {
-      return _buildEmptyState();
-    }
-
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        childAspectRatio: 3/4,
-        crossAxisSpacing: 15,
-        mainAxisSpacing: 15,
-      ),
-      itemCount: filteredTextbooks.length,
-      itemBuilder: (context, index) {
-        return _buildTextbookCard(filteredTextbooks[index]);
-      },
-    );
-  }
-
-  Widget _buildTextbookCard(TextbookModel textbook) {
-    return GestureDetector(
-      onTap: () {
-        nextRoute(TextbookCoursePage.pageName, arguments: textbook);
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          color: backgroundWhite(),
-          borderRadius: borderRadius(radius: 12),
-          border: Border.all(color: Colors.grey.withOpacity(0.1), width: 1.0),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 5),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Book Cover
-            Expanded(
-              flex: 3,
-              child: Container(
-                width: double.infinity,
-                margin: EdgeInsets.all(8.0),
-                decoration: BoxDecoration(
-                  color: greyF0,
-                  borderRadius: const BorderRadius.all(Radius.circular(4),),
-                ),
-                child: ClipRRect(
-                  borderRadius: const BorderRadius.all(Radius.circular(4),),
-                  child: textbook.imageCover.isNotEmpty
-                      ? Image.network(
-                          textbook.imageCover,
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) {
-                            return Container(
-                              color: greyF0,
-                              child: Icon(
-                                Icons.book,
-                                size: 40,
-                                color: greyCC,
-                              ),
-                            );
-                          },
-                        )
-                      : Container(
-                          color: greyF0,
-                          child: Icon(
-                            Icons.book,
-                            size: 40,
-                            color: greyCC,
-                          ),
-                        ),
-                ),
-              ),
-            ),
-
-            // Book Info
-            Expanded(
-              flex: 1,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      textbook.title,
-                      style: style14Medium(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    space(4),
-                    Text(
-                      textbook.standardName,
-                      style: style12Regular().copyWith(color: greyText()),
-                    ),
-                    // Show progress if available
-                    if (textbook.progressPercentage != null) ...[
-                      space(4),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: LinearProgressIndicator(
-                              value: (textbook.progressPercentage ?? 0) / 100,
-                              backgroundColor: greyE7,
-                              valueColor: AlwaysStoppedAnimation<Color>(purplePrimary()),
-                              minHeight: 4,
-                            ),
-                          ),
-                          space(0, width: 5),
-                          Text(
-                            '${textbook.progressPercentage?.toInt() ?? 0}%',
-                            style: style10Bold().copyWith(color: purplePrimary()),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
 
-  Widget _buildShimmerGrid() {
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        childAspectRatio: 0.7,
-        crossAxisSpacing: 15,
-        mainAxisSpacing: 15,
-      ),
-      itemCount: 6,
-      itemBuilder: (context, index) {
-        return Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: borderRadius(radius: 15),
-          ),
-          child: Shimmer.fromColors(
-            baseColor: greyE7,
-            highlightColor: greyF8,
-            child: Container(
-              decoration: BoxDecoration(
-                color: greyF0,
-                borderRadius: borderRadius(radius: 15),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildEmptyState() {
-    // Check if it's because of search/filter or genuinely no textbooks
-    final isFiltered = searchController.text.isNotEmpty || selectedSubject != null;
-    
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 60, horizontal: 20),
-      child: Column(
+  // ─── Top bar ───
+  Widget _topBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 16, 0),
+      child: Row(
         children: [
-          SvgPicture.asset(
-            'assets/image/svg/noCourseEmptyState.svg',
-            width: 120,
-            height: 120,
+          IconButton(
+            icon: const Icon(Icons.arrow_back, size: 26),
+            onPressed: () =>
+                locator<TextbookPageProvider>().goToDashboard(),
           ),
-          space(20),
-          Text(
-            isFiltered ? 'No textbooks found' : 'No textbooks assigned',
-            style: style18Bold(),
-          ),
-          space(8),
-          Text(
-            isFiltered 
-              ? 'Try adjusting your search or filters'
-              : 'You don\'t have any textbooks assigned yet.\nPlease contact your teacher or administrator.',
-            style: style14Regular().copyWith(color: greyText()),
-            textAlign: TextAlign.center,
-          ),
-          if (!isFiltered) ...[
-            space(30),
-            Text(
-              'Student Details:',
-              style: style14Bold(),
+          const SizedBox(width: 4),
+          Text('My Textbooks',
+              style: style18Bold().copyWith(fontSize: 20)),
+          const Spacer(),
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.grey[200]!),
             ),
-            space(10),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: greyF0,
-                borderRadius: borderRadius(radius: 12),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (textbooks.isEmpty && subjects.isNotEmpty) ...[
-                    Text('Subjects available: ${subjects.map((s) => s.title).join(", ")}', 
-                      style: style12Regular().copyWith(color: greyText()),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
+            alignment: Alignment.center,
+            child: const Icon(Icons.notifications_none,
+                color: Color(0xFF6366F1), size: 20),
+          ),
         ],
       ),
     );
   }
+
+  // ─── Purple hero ───
+  Widget _hero() {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(
+              color: const Color(0xFF6366F1).withOpacity(0.22),
+              blurRadius: 14,
+              offset: const Offset(0, 6)),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.22),
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.menu_book,
+                color: Colors.white, size: 24),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Hi, $studentName',
+                    style: const TextStyle(
+                        color: Colors.white70, fontSize: 12),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 2),
+                Text('${textbooks.length} Textbooks',
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                Text(
+                    '${_overallProgress.toStringAsFixed(0)}% average progress',
+                    style: const TextStyle(
+                        color: Colors.white70, fontSize: 11)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text('${_overallProgress.toStringAsFixed(0)}%',
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold)),
+              const Text('Progress',
+                  style: TextStyle(color: Colors.white70, fontSize: 10)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ─── Search ───
+  Widget _searchBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: GestureDetector(
+        onTap: () => nextRoute(SuggestedSearchPage.pageName),
+        child: Container(
+          padding:
+              const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.grey[200]!),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.search, color: Colors.grey[500], size: 20),
+              const SizedBox(width: 8),
+              Text('Search textbooks…',
+                  style: style14Regular()
+                      .copyWith(color: Colors.grey[500])),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ─── Subject filter chips ───
+  Widget _subjectFilter() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Categories', style: style16Bold().copyWith(fontSize: 15)),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 34,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.zero,
+              children: [
+                _filterChip(
+                  label: 'All (${textbooks.length})',
+                  selected: selectedSubject == null,
+                  onTap: () => _filterBySubject(null),
+                ),
+                ...subjects.map((s) {
+                  final count = textbooks
+                      .where((t) => t.subjectId == s.id)
+                      .length;
+                  return _filterChip(
+                    label: '${s.title} ($count)',
+                    selected: selectedSubject?.id == s.id,
+                    onTap: () => _filterBySubject(s),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _filterChip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        margin: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF6366F1) : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+              color: selected
+                  ? const Color(0xFF6366F1)
+                  : Colors.grey[300]!),
+        ),
+        alignment: Alignment.center,
+        child: Text(label,
+            style: TextStyle(
+                color: selected ? Colors.white : Colors.grey[700],
+                fontSize: 12,
+                fontWeight: FontWeight.w600)),
+      ),
+    );
+  }
+
+  // ─── Textbook card ───
+  Widget _textbookCard(TextbookModel t) {
+    final progress = (t.progressPercentage ?? 0).clamp(0, 100).toDouble();
+    final isFree = t.price == '0.00';
+    final cleanDescription = HtmlUtils.stripAndLimit(t.description, maxLength: 40);
+
+    return GestureDetector(
+      onTap: () {
+        nextRoute(TextbookCoursePage.pageName, arguments: t);
+      },
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.grey[200]!),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Cover / thumbnail
+            ClipRRect(
+              borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(14)),
+              child: AspectRatio(
+                aspectRatio: 4 / 3,
+                child: t.imageCover.isNotEmpty
+                    ? CachedNetworkImage(
+                        imageUrl: t.imageCover,
+                        fit: BoxFit.cover,
+                        placeholder: (_, __) => _coverFallback(t),
+                        errorWidget: (_, __, ___) => _coverFallback(t),
+                      )
+                    : _coverFallback(t),
+              ),
+            ),
+            // Body
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Subject pill (if present) — top of body
+                    if ((t.subjectName ?? '').isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF6366F1).withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          t.subjectName!,
+                          style: const TextStyle(
+                              color: Color(0xFF6366F1),
+                              fontSize: 9,
+                              fontWeight: FontWeight.w600),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    if ((t.subjectName ?? '').isNotEmpty)
+                      const SizedBox(height: 6),
+                    // Title
+                    Text(
+                      t.title,
+                      style: style14Bold().copyWith(fontSize: 13, height: 1.2),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    // Standard / description
+                    Text(
+                      t.standardName.isNotEmpty
+                          ? t.standardName
+                          : cleanDescription,
+                      style: style12Regular().copyWith(
+                          color: Colors.grey[600], fontSize: 10),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const Spacer(),
+                    // Progress bar + %
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: (progress / 100).clamp(0.0, 1.0),
+                        backgroundColor: Colors.grey[200],
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                            progress >= 100
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFF6366F1)),
+                        minHeight: 4,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          isFree ? 'Free' : '\$${t.price}',
+                          style: TextStyle(
+                              color: isFree
+                                  ? const Color(0xFF10B981)
+                                  : Colors.grey[700],
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600),
+                        ),
+                        Text('${progress.toStringAsFixed(0)}%',
+                            style: TextStyle(
+                                color: progress >= 100
+                                    ? const Color(0xFF10B981)
+                                    : const Color(0xFF6366F1),
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _coverFallback(TextbookModel t) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFFEDE9FE), Color(0xFFDBEAFE)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      alignment: Alignment.center,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.menu_book,
+                size: 34, color: Color(0xFF6366F1)),
+            const SizedBox(height: 6),
+            Text(
+              t.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: Color(0xFF4F46E5),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyState() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 60, horizontal: 20),
+      child: Center(
+        child: Column(
+          children: [
+            Container(
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(
+                color: const Color(0xFF6366F1).withOpacity(0.08),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.menu_book,
+                  color: Color(0xFF6366F1), size: 40),
+            ),
+            const SizedBox(height: 14),
+            Text('No Textbooks',
+                style: style16Bold().copyWith(fontSize: 16)),
+            const SizedBox(height: 6),
+            Text('No textbooks match this category.',
+                textAlign: TextAlign.center,
+                style:
+                    style12Regular().copyWith(color: Colors.grey[600])),
+          ],
+        ),
+      ),
+    );
+  }
 }
+
+// Unused by the new layout but kept to preserve any dependent imports.
+// ignore: unused_element
+Widget _shimmerCard() => Shimmer.fromColors(
+    baseColor: const Color(0xFFE5E7EB),
+    highlightColor: const Color(0xFFF3F4F6),
+    child: Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+      ),
+    ));

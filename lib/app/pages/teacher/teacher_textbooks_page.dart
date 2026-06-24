@@ -1,10 +1,8 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:webinar/app/pages/teacher/teacher_textbook_detail_page.dart';
-import 'package:webinar/app/services/textbook_service/teacher_auth_service.dart';
 import 'package:webinar/app/services/textbook_service/teacher_service.dart';
 import 'package:webinar/common/common.dart';
-import 'package:webinar/common/utils/constants.dart';
+import 'package:webinar/common/utils/html_utils.dart';
 import 'package:webinar/common/utils/object_instance.dart';
 import 'package:webinar/config/colors.dart';
 import 'package:webinar/config/styles.dart';
@@ -19,508 +17,574 @@ class TeacherTextbooksPage extends StatefulWidget {
 
 class _TeacherTextbooksPageState extends State<TeacherTextbooksPage> {
   bool isLoading = true;
-  List<dynamic> textbooks = [];
-  Map<String, List<dynamic>> groupedBySubject = {};
+  String? errorMessage;
 
-  // Drill-down state
-  String? selectedSubject;
-  Map<String, dynamic>? selectedTextbook;
-  List<dynamic> selectedTextbookChapters = [];
-  bool isLoadingChapters = false;
+  // Teacher info + stats
+  String teacherName = 'Teacher';
+  String schoolName = '';
+  String teacherInitial = 'T';
+  int totalTextbooks = 0;
+  int totalStudents = 0;
+  int totalSubjects = 0;
+  int totalClasses = 0;
+
+  List<dynamic> classesSubjects = [];
+  List<dynamic> textbooks = [];
+
+  // Filter
+  int? selectedSubjectFilterId;
+
+  // Chip palette for subject pills
+  static const List<Color> _chipPalette = [
+    Color(0xFF8B5CF6),
+    Color(0xFF10B981),
+    Color(0xFFF59E0B),
+    Color(0xFF3B82F6),
+    Color(0xFFEF4444),
+    Color(0xFF06B6D4),
+  ];
 
   @override
   void initState() {
     super.initState();
-    _loadTextbooks();
+    _load();
   }
 
-  Future<void> _loadTextbooks() async {
-    setState(() => isLoading = true);
-    try {
-      textbooks = await TeacherService.getTextbooks();
-      _groupBySubject();
-    } catch (e) {
-      print('Error: $e');
-    }
-    setState(() => isLoading = false);
-  }
-
-  void _groupBySubject() {
-    groupedBySubject = {};
-    for (final tb in textbooks) {
-      final subjectName = (tb['subject_name'] ?? 'Other').toString();
-      groupedBySubject.putIfAbsent(subjectName, () => []);
-      groupedBySubject[subjectName]!.add(tb);
-    }
-  }
-
-  void _selectSubject(String subject) {
+  Future<void> _load() async {
     setState(() {
-      selectedSubject = subject;
-      selectedTextbook = null;
-      selectedTextbookChapters = [];
+      isLoading = true;
+      errorMessage = null;
     });
-  }
-
-  Future<void> _selectTextbook(Map<String, dynamic> tb) async {
-    setState(() {
-      selectedTextbook = tb;
-      isLoadingChapters = true;
-      selectedTextbookChapters = [];
-    });
-
     try {
-      final headers = await TeacherAuthService.getHeaders();
-      final response = await getRawJson(
-        '${Constants.baseUrl}textbook/teacher/textbooks/${tb['id']}/detail',
-        headers: headers,
-      );
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true && data['data'] != null && data['data']['chapters'] != null) {
-          setState(() {
-            selectedTextbookChapters = data['data']['chapters'];
-          });
-        }
+      final data = await TeacherService.getDashboard();
+      if (data != null) {
+        final teacher = data['teacher'] ?? {};
+        final stats = data['stats'] ?? {};
+        setState(() {
+          teacherName = teacher['name'] ?? 'Teacher';
+          schoolName = teacher['school_name'] ?? '';
+          teacherInitial = teacherName.isNotEmpty
+              ? teacherName.substring(0, 1).toUpperCase()
+              : 'T';
+          totalTextbooks = stats['total_textbooks'] ?? 0;
+          totalStudents = stats['total_students'] ?? 0;
+          totalSubjects = stats['total_subjects'] ?? 0;
+          totalClasses =
+              stats['total_divisions'] ?? stats['total_classes'] ?? 0;
+          classesSubjects = data['classes_subjects'] ?? [];
+          textbooks = data['assigned_textbooks'] ?? [];
+          isLoading = false;
+        });
+      } else {
+        setState(() {
+          errorMessage = 'Could not load textbook data';
+          isLoading = false;
+        });
       }
     } catch (e) {
-      print('Error loading chapters: $e');
+      setState(() {
+        errorMessage = 'Error: $e';
+        isLoading = false;
+      });
     }
-    setState(() => isLoadingChapters = false);
   }
 
-  void _goBack() {
-    setState(() {
-      if (selectedTextbook != null) {
-        selectedTextbook = null;
-        selectedTextbookChapters = [];
-      } else if (selectedSubject != null) {
-        selectedSubject = null;
-      }
-    });
+  List<Map<String, dynamic>> get _subjectTabs {
+    final Map<int, Map<String, dynamic>> map = {};
+    for (final t in textbooks) {
+      final id = t['subject_id'];
+      final name = (t['subject_name'] ?? 'Other').toString();
+      if (id == null) continue;
+      map.putIfAbsent(id, () => {'id': id, 'name': name, 'count': 0});
+      map[id]!['count'] = (map[id]!['count'] as int) + 1;
+    }
+    return map.values.toList();
   }
 
-  Color _subjectColor(int index) {
-    final colors = [
-      const Color(0xFF1565C0),
-      const Color(0xFF2E7D32),
-      const Color(0xFF6A1B9A),
-      const Color(0xFFE65100),
-      const Color(0xFF00838F),
-      const Color(0xFFC62828),
-      const Color(0xFF4527A0),
-      const Color(0xFF00695C),
-    ];
-    return colors[index % colors.length];
-  }
-
-  IconData _subjectIcon(int index) {
-    final icons = [
-      Icons.science,
-      Icons.calculate,
-      Icons.language,
-      Icons.public,
-      Icons.palette,
-      Icons.computer,
-      Icons.music_note,
-      Icons.sports_soccer,
-    ];
-    return icons[index % icons.length];
-  }
-
-  String get _currentTitle {
-    if (selectedTextbook != null) return selectedTextbook!['title'] ?? 'Chapters';
-    if (selectedSubject != null) return selectedSubject!;
-    return 'My Textbooks';
+  List<dynamic> get _filteredTextbooks {
+    if (selectedSubjectFilterId == null) return textbooks;
+    return textbooks
+        .where((t) => t['subject_id'] == selectedSubjectFilterId)
+        .toList();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: backgroundWhite(),
+      backgroundColor: const Color(0xFFF7F8FA),
       body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Top bar
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 20, 0),
-              child: Row(
-                children: [
-                  if (selectedSubject == null)
-                    IconButton(
-                      icon: const Icon(Icons.menu, size: 28),
-                      onPressed: () => drawerController.showDrawer(),
-                    )
-                  else
-                    IconButton(
-                      icon: const Icon(Icons.arrow_back, size: 24),
-                      onPressed: _goBack,
-                    ),
-                  Expanded(
-                    child: Text(
-                      _currentTitle,
-                      style: style16Bold().copyWith(fontSize: 20),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+        child: RefreshIndicator(
+          onRefresh: _load,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              // Top bar
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 16, 0),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.menu, size: 28),
+                        onPressed: () => drawerController.showDrawer(),
+                      ),
+                      const SizedBox(width: 4),
+                      Text('Teacher Dashboard',
+                          style: style18Bold().copyWith(fontSize: 20)),
+                    ],
+                  ),
+                ),
+              ),
+
+              if (isLoading)
+                const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (errorMessage != null)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.error_outline,
+                            size: 48, color: Colors.red[300]),
+                        space(8),
+                        Text(errorMessage!,
+                            style:
+                                style14Regular().copyWith(color: Colors.red)),
+                        space(12),
+                        ElevatedButton(
+                            onPressed: _load, child: const Text('Retry')),
+                      ],
                     ),
                   ),
-                  if (selectedSubject == null)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: bluePrimary().withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        '${groupedBySubject.length} ${groupedBySubject.length == 1 ? 'subject' : 'subjects'}',
-                        style: style12Bold().copyWith(color: bluePrimary()),
-                      ),
+                )
+              else ...[
+                SliverToBoxAdapter(child: _teacherInfoCard()),
+                SliverToBoxAdapter(child: _statsRow()),
+                SliverToBoxAdapter(child: _assignedTextbooksHeader()),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  sliver: SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) =>
+                          _textbookCard(_filteredTextbooks[index]),
+                      childCount: _filteredTextbooks.length,
                     ),
-                ],
-              ),
-            ),
+                  ),
+                ),
+                if (_filteredTextbooks.isEmpty)
+                  SliverToBoxAdapter(child: _emptyState()),
+                const SliverToBoxAdapter(child: SizedBox(height: 40)),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
-            // Breadcrumb
-            if (selectedSubject != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
-                child: Row(
+  // ───── Teacher Info Card ─────
+  Widget _teacherInfoCard() {
+    return Container(
+      margin: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.grey[200]!),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF00BCD4),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  teacherInitial,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    GestureDetector(
-                      onTap: () => setState(() {
-                        selectedSubject = null;
-                        selectedTextbook = null;
-                        selectedTextbookChapters = [];
-                      }),
-                      child: Text('Subjects', style: style12Regular().copyWith(color: bluePrimary())),
-                    ),
-                    if (selectedSubject != null) ...[
-                      Icon(Icons.chevron_right, size: 16, color: Colors.grey[400]),
-                      GestureDetector(
-                        onTap: () {
-                          if (selectedTextbook != null) {
-                            setState(() {
-                              selectedTextbook = null;
-                              selectedTextbookChapters = [];
-                            });
-                          }
-                        },
-                        child: Text(
-                          selectedSubject!,
-                          style: style12Regular().copyWith(
-                            color: selectedTextbook != null ? bluePrimary() : Colors.grey[600],
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (selectedTextbook != null) ...[
-                      Icon(Icons.chevron_right, size: 16, color: Colors.grey[400]),
-                      Flexible(
-                        child: Text(
-                          selectedTextbook!['title'] ?? '',
-                          style: style12Regular().copyWith(color: Colors.grey[600]),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
+                    Text(teacherName,
+                        style: style16Bold().copyWith(fontSize: 18)),
+                    if (schoolName.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(schoolName,
+                          style: style12Regular()
+                              .copyWith(color: Colors.grey[600])),
                     ],
                   ],
                 ),
               ),
-
-            space(12),
-
-            // Content
-            Expanded(
-              child: isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : textbooks.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.menu_book, size: 64, color: Colors.grey[300]),
-                              space(12),
-                              Text('No textbooks assigned', style: style14Regular().copyWith(color: Colors.grey)),
-                            ],
-                          ),
-                        )
-                      : selectedTextbook != null
-                          ? _buildChaptersList()
-                          : selectedSubject != null
-                              ? _buildTextbooksList()
-                              : _buildSubjectsList(),
+            ],
+          ),
+          if (classesSubjects.isNotEmpty) ...[
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Icon(Icons.groups, size: 18, color: Colors.grey[700]),
+                const SizedBox(width: 6),
+                Text('My Classes & Subjects', style: style14Bold()),
+              ],
             ),
+            const SizedBox(height: 10),
+            ...classesSubjects.map(_classSubjectCard),
           ],
-        ),
+        ],
       ),
     );
   }
 
-  /// Level 1: Show subjects as cards
-  Widget _buildSubjectsList() {
-    final subjects = groupedBySubject.keys.toList();
-    return RefreshIndicator(
-      onRefresh: _loadTextbooks,
-      child: ListView.builder(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: subjects.length,
-        itemBuilder: (context, index) {
-          final subject = subjects[index];
-          final subjectTextbooks = groupedBySubject[subject]!;
-          final color = _subjectColor(index);
-          final icon = _subjectIcon(index);
-          final totalChapters = subjectTextbooks.fold<int>(
-            0, (sum, tb) => sum + ((tb['chapters_count'] ?? 0) as int),
-          );
+  Widget _classSubjectCard(dynamic cs) {
+    final grade = (cs['grade'] ?? '').toString();
+    final division = (cs['division'] ?? '').toString();
+    final subjects = (cs['subjects'] ?? []) as List;
 
-          return GestureDetector(
-            onTap: () => _selectSubject(subject),
-            child: Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: color.withOpacity(0.15)),
-                boxShadow: [
-                  BoxShadow(
-                    color: color.withOpacity(0.06),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 56,
-                    height: 56,
-                    decoration: BoxDecoration(
-                      color: color.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Icon(icon, color: color, size: 28),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(subject, style: style16Bold()),
-                        space(6),
-                        Row(
-                          children: [
-                            _infoTag(Icons.menu_book, '${subjectTextbooks.length} textbooks', color),
-                            const SizedBox(width: 10),
-                            _infoTag(Icons.library_books, '$totalChapters chapters', Colors.grey[600]!),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  Icon(Icons.chevron_right, color: color, size: 24),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  /// Level 2: Show textbooks for selected subject
-  Widget _buildTextbooksList() {
-    final subjectTextbooks = groupedBySubject[selectedSubject] ?? [];
-    final subjectIndex = groupedBySubject.keys.toList().indexOf(selectedSubject!);
-    final color = _subjectColor(subjectIndex >= 0 ? subjectIndex : 0);
-
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      itemCount: subjectTextbooks.length,
-      itemBuilder: (context, index) {
-        final tb = subjectTextbooks[index];
-        final chaptersCount = tb['chapters_count'] ?? 0;
-
-        return GestureDetector(
-          onTap: () => _selectTextbook(Map<String, dynamic>.from(tb)),
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.grey[200]!),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 50,
-                  height: 50,
-                  decoration: BoxDecoration(
-                    color: color.withOpacity(0.08),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(Icons.menu_book, color: color, size: 24),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tb['title'] ?? '',
-                        style: style14Bold(),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      space(4),
-                      Row(
-                        children: [
-                          Icon(Icons.library_books_outlined, size: 14, color: Colors.grey[400]),
-                          const SizedBox(width: 4),
-                          Text(
-                            '$chaptersCount ${chaptersCount == 1 ? 'chapter' : 'chapters'}',
-                            style: style12Regular().copyWith(color: Colors.grey[500]),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(Icons.chevron_right, color: Colors.grey[400]),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  /// Level 3: Show chapters for selected textbook
-  Widget _buildChaptersList() {
-    if (isLoadingChapters) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
-    if (selectedTextbookChapters.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.library_books_outlined, size: 56, color: Colors.grey[300]),
-            space(12),
-            Text('No chapters found', style: style14Regular().copyWith(color: Colors.grey)),
-          ],
-        ),
-      );
-    }
-
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      itemCount: selectedTextbookChapters.length,
-      itemBuilder: (context, index) {
-        final chapter = selectedTextbookChapters[index];
-        final mediaCount = chapter['media_count'] ?? 0;
-        final quizzesCount = chapter['quizzes_count'] ?? 0;
-        final assignmentsCount = chapter['assignments_count'] ?? 0;
-
-        return GestureDetector(
-          onTap: () {
-            nextRoute(TeacherTextbookDetailPage.pageName, arguments: {
-              'textbookId': selectedTextbook!['id'],
-              'title': selectedTextbook!['title'] ?? 'Textbook',
-              'chapterId': chapter['id'],
-              'chapterTitle': chapter['title'],
-            });
-          },
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.grey[200]!),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: bluePrimary().withOpacity(0.08),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Center(
-                    child: Text(
-                      '${chapter['order'] ?? (index + 1)}',
-                      style: style14Bold().copyWith(color: bluePrimary()),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        chapter['title'] ?? 'Chapter ${index + 1}',
-                        style: style14Bold(),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      space(6),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        children: [
-                          if (mediaCount > 0)
-                            _chapterTag(Icons.perm_media, '$mediaCount media', const Color(0xFF1565C0)),
-                          if (quizzesCount > 0)
-                            _chapterTag(Icons.quiz, '$quizzesCount quiz', const Color(0xFFE65100)),
-                          if (assignmentsCount > 0)
-                            _chapterTag(Icons.assignment, '$assignmentsCount assign', const Color(0xFF2E7D32)),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(Icons.chevron_right, color: Colors.grey[400], size: 22),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _infoTag(IconData icon, String text, Color color) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 13, color: color.withOpacity(0.7)),
-        const SizedBox(width: 3),
-        Text(text, style: TextStyle(fontSize: 11, color: color.withOpacity(0.8))),
-      ],
-    );
-  }
-
-  Widget _chapterTag(IconData icon, String text, Color color) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(6),
+        color: const Color(0xFFF8F9FA),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _tagPill(
+                icon: Icons.school,
+                label: grade,
+                background: const Color(0xFF475569),
+              ),
+              const SizedBox(width: 6),
+              _tagPill(
+                icon: Icons.layers,
+                label: division,
+                background: const Color(0xFF06B6D4),
+              ),
+            ],
+          ),
+          if (subjects.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: subjects
+                  .asMap()
+                  .entries
+                  .map<Widget>((entry) => _subjectPill(
+                      entry.value.toString(),
+                      _chipPalette[entry.key % _chipPalette.length]))
+                  .toList(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _tagPill({
+    required IconData icon,
+    required String label,
+    required Color background,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 12, color: color),
-          const SizedBox(width: 3),
-          Text(text, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: color)),
+          Icon(icon, color: Colors.white, size: 14),
+          const SizedBox(width: 4),
+          Text(label,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600)),
         ],
+      ),
+    );
+  }
+
+  Widget _subjectPill(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.15),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Text(label,
+          style: TextStyle(
+              color: color, fontSize: 12, fontWeight: FontWeight.w600)),
+    );
+  }
+
+  // ───── Stats Row ─────
+  Widget _statsRow() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          Expanded(
+              child: _statCard('$totalTextbooks', 'Textbooks', Icons.menu_book,
+                  const Color(0xFF8B5CF6))),
+          const SizedBox(width: 8),
+          Expanded(
+              child: _statCard('$totalStudents', 'Students',
+                  Icons.check_circle, const Color(0xFF10B981))),
+          const SizedBox(width: 8),
+          Expanded(
+              child: _statCard('$totalSubjects', 'Subjects', Icons.science,
+                  const Color(0xFF3B82F6))),
+          const SizedBox(width: 8),
+          Expanded(
+              child: _statCard('$totalClasses', 'Classes', Icons.computer,
+                  const Color(0xFFF59E0B))),
+        ],
+      ),
+    );
+  }
+
+  Widget _statCard(String value, String label, IconData icon, Color color) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.grey[200]!),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: color, size: 20),
+          ),
+          const SizedBox(height: 10),
+          Text(value, style: style18Bold().copyWith(fontSize: 20)),
+          const SizedBox(height: 2),
+          Text(label,
+              style: style12Regular()
+                  .copyWith(color: Colors.grey[600], fontSize: 11)),
+        ],
+      ),
+    );
+  }
+
+  // ───── Assigned Textbooks header + filter chips ─────
+  Widget _assignedTextbooksHeader() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.menu_book, size: 20, color: Colors.grey[800]),
+              const SizedBox(width: 6),
+              Text('Assigned Textbooks',
+                  style: style16Bold().copyWith(fontSize: 18)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 34,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.zero,
+              children: [
+                _filterChip(
+                  label: 'All (${textbooks.length})',
+                  selected: selectedSubjectFilterId == null,
+                  onTap: () => setState(() => selectedSubjectFilterId = null),
+                ),
+                ..._subjectTabs.map((s) => _filterChip(
+                      label: '${s['name']} (${s['count']})',
+                      selected: selectedSubjectFilterId == s['id'],
+                      onTap: () => setState(
+                          () => selectedSubjectFilterId = s['id'] as int),
+                    )),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+      ),
+    );
+  }
+
+  Widget _filterChip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        margin: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF6366F1) : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+              color:
+                  selected ? const Color(0xFF6366F1) : Colors.grey[300]!),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? Colors.white : Colors.grey[700],
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ───── Textbook Card ─────
+  Widget _textbookCard(dynamic tb) {
+    return GestureDetector(
+      onTap: () {
+        nextRoute(TeacherTextbookDetailPage.pageName, arguments: {
+          'textbookId': tb['id'],
+          'title': tb['title'] ?? 'Textbook',
+        });
+      },
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.grey[200]!),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    tb['title'] ?? '',
+                    style: style16Bold().copyWith(fontSize: 15),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if ((tb['subject_name'] ?? '').toString().isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF6366F1).withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      tb['subject_name'],
+                      style: const TextStyle(
+                        color: Color(0xFF6366F1),
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            if ((tb['description'] ?? '').toString().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                HtmlUtils.stripAndLimit(tb['description'], maxLength: 120),
+                style: style12Regular().copyWith(color: Colors.grey[600]),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Icon(Icons.list_alt, size: 14, color: Colors.grey[600]),
+                const SizedBox(width: 4),
+                Text('${tb['chapters_count'] ?? 0} chapters',
+                    style:
+                        style12Regular().copyWith(color: Colors.grey[700])),
+                const SizedBox(width: 14),
+                Icon(Icons.videocam_outlined,
+                    size: 14, color: Colors.grey[600]),
+                const SizedBox(width: 4),
+                Text('${tb['media_count'] ?? 0} media',
+                    style:
+                        style12Regular().copyWith(color: Colors.grey[700])),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF6366F1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: const [
+                      Icon(Icons.visibility, color: Colors.white, size: 14),
+                      SizedBox(width: 4),
+                      Text('View',
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyState() {
+    return Padding(
+      padding: const EdgeInsets.all(40),
+      child: Center(
+        child: Column(
+          children: [
+            Icon(Icons.menu_book, size: 64, color: Colors.grey[300]),
+            space(12),
+            Text('No textbooks found for this subject',
+                style: style14Regular().copyWith(color: Colors.grey)),
+          ],
+        ),
       ),
     );
   }

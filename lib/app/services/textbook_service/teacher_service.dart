@@ -185,7 +185,7 @@ class TeacherService {
   }
 
   /// Grade a submission
-  static Future<bool> gradeSubmission(int submissionId, {required double grade, String? feedback, String status = 'graded'}) async {
+  static Future<bool> gradeSubmission(int submissionId, {required double grade, String? feedback, required String status}) async {
     try {
       final headers = await TeacherAuthService.getHeaders();
       final response = await postRawJson(

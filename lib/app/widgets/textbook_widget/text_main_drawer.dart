@@ -250,6 +250,14 @@ class _TextbookMainDrawerState extends State<TextbookMainDrawer> {
 
                           space(10),
 
+                          // Progress Report (mirrors the web student sidebar entry)
+                          progressReportItem(() {
+                            locator<TextbookPageProvider>().goToProgressReport();
+                            drawerController.hideDrawer();
+                          }),
+
+                          space(10),
+
                         ],
                       ),
                     )
@@ -312,6 +320,24 @@ class _TextbookMainDrawerState extends State<TextbookMainDrawer> {
     }else{
       return true;
     }
+  }
+
+  Widget progressReportItem(Function onTap) {
+    return Container(
+      width: getSize().width,
+      margin: const EdgeInsets.only(bottom: 20),
+      child: GestureDetector(
+        onTap: () => onTap(),
+        child: Row(
+          children: [
+            const Icon(Icons.analytics_outlined, color: Colors.black, size: 22),
+            space(0, width: 8),
+            Text('Progress Report',
+                style: style16Regular().copyWith(color: Colors.black)),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget menuItem(String name,String iconPath,Function onTap){

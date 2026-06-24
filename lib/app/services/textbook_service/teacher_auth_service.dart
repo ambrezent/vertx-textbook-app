@@ -6,8 +6,12 @@ import 'package:webinar/utils/util.dart';
 class TeacherAuthService {
   static Future<bool> login(String email, String password) async {
     try {
+      final url = '${Constants.baseUrl}login';
+      print('Teacher login URL: $url');
+      print('Teacher login email: $email');
+
       final response = await postRawJson(
-        '${Constants.baseUrl}login',
+        url,
         headers: {
           'Accept': 'application/json',
           'x-api-key': Constants.apiKey,
@@ -18,6 +22,9 @@ class TeacherAuthService {
           'password': password,
         },
       );
+
+      print('Teacher login status: ${response.statusCode}');
+      print('Teacher login response: ${response.body}');
 
       if (response.statusCode == 200) {
         final responseData = jsonDecode(response.body);

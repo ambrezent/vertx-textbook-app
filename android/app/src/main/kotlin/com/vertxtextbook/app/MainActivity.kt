@@ -1,4 +1,4 @@
-package com.vertxlearning.app
+package com.vertxtextbook.app
 
 import io.flutter.embedding.android.FlutterActivity
 import com.facebook.FacebookSdk;

@@ -3,6 +3,7 @@ import 'package:webinar/app/pages/teacher/teacher_create_quiz_page.dart';
 import 'package:webinar/app/pages/teacher/teacher_quiz_results_page.dart';
 import 'package:webinar/app/services/textbook_service/teacher_service.dart';
 import 'package:webinar/common/common.dart';
+import 'package:webinar/common/utils/html_utils.dart';
 import 'package:webinar/common/utils/object_instance.dart';
 import 'package:webinar/config/colors.dart';
 import 'package:webinar/config/styles.dart';
@@ -17,293 +18,349 @@ class TeacherQuizzesPage extends StatefulWidget {
 class _TeacherQuizzesPageState extends State<TeacherQuizzesPage> {
   bool isLoading = true;
   List<dynamic> allQuizzes = [];
-  List<dynamic> quizzes = [];
-  List<dynamic> subjects = [];
-  int? selectedSubjectId;
-  int? expandedIndex;
+  int? selectedSubjectFilterId;
 
   @override
   void initState() {
     super.initState();
-    _loadSubjects();
     _loadQuizzes();
-  }
-
-  Future<void> _loadSubjects() async {
-    try {
-      final dashData = await TeacherService.getDashboard();
-      if (dashData != null && dashData['subjects'] != null) {
-        setState(() {
-          subjects = List<dynamic>.from(dashData['subjects']);
-        });
-      }
-    } catch (e) {
-      print('Error loading subjects: $e');
-    }
   }
 
   Future<void> _loadQuizzes() async {
     setState(() => isLoading = true);
     try {
       allQuizzes = await TeacherService.getQuizzes();
-      _applySubjectFilter();
     } catch (e) {
-      print('Error: $e');
+      debugPrint('Error loading quizzes: $e');
     }
     setState(() => isLoading = false);
   }
 
-  void _applySubjectFilter() {
-    if (selectedSubjectId == null) {
-      quizzes = List.from(allQuizzes);
-    } else {
-      quizzes = allQuizzes.where((q) => q['subject_id'] == selectedSubjectId).toList();
+  List<Map<String, dynamic>> get _subjectTabs {
+    final Map<int, Map<String, dynamic>> map = {};
+    for (final q in allQuizzes) {
+      final id = q['subject_id'];
+      final name = (q['subject_name'] ?? 'Other').toString();
+      if (id == null) continue;
+      map.putIfAbsent(id, () => {'id': id, 'name': name, 'count': 0});
+      map[id]!['count'] = (map[id]!['count'] as int) + 1;
     }
-    expandedIndex = null;
+    return map.values.toList();
   }
 
-  void _onSubjectChanged(int? subjectId) {
-    setState(() {
-      selectedSubjectId = subjectId;
-      _applySubjectFilter();
-    });
+  List<dynamic> get _filteredQuizzes {
+    if (selectedSubjectFilterId == null) return allQuizzes;
+    return allQuizzes
+        .where((q) => q['subject_id'] == selectedSubjectFilterId)
+        .toList();
+  }
+
+  Future<void> _openCreateQuiz() async {
+    final created = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const TeacherCreateQuizPage()),
+    );
+    if (created == true) {
+      _loadQuizzes();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: backgroundWhite(),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () async {
-          final result = await Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const TeacherCreateQuizPage()),
-          );
-          if (result == true) _loadQuizzes();
-        },
-        backgroundColor: Colors.orange,
-        child: const Icon(Icons.add, color: Colors.white),
-      ),
+      backgroundColor: const Color(0xFFF7F8FA),
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Header
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 20, 0),
+              padding: const EdgeInsets.fromLTRB(8, 8, 16, 4),
               child: Row(
                 children: [
                   IconButton(
                     icon: const Icon(Icons.menu, size: 28),
                     onPressed: () => drawerController.showDrawer(),
                   ),
-                  Text('My Quizzes', style: style16Bold().copyWith(fontSize: 20)),
+                  const SizedBox(width: 4),
+                  Text('My Quizzes',
+                      style: style18Bold().copyWith(fontSize: 20)),
                   const Spacer(),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: Colors.orange.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(20),
+                  GestureDetector(
+                    onTap: _openCreateQuiz,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF6366F1),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: const [
+                          Icon(Icons.add, color: Colors.white, size: 16),
+                          SizedBox(width: 4),
+                          Text('Create Quiz',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600)),
+                        ],
+                      ),
                     ),
-                    child: Text('${quizzes.length} quizzes', style: style12Bold().copyWith(color: Colors.orange[800])),
                   ),
                 ],
               ),
             ),
-            // Subject filter
-            if (subjects.length > 1)
+
+            if (isLoading)
+              const Expanded(
+                  child: Center(child: CircularProgressIndicator()))
+            else if (allQuizzes.isEmpty)
+              Expanded(child: _emptyState())
+            else ...[
+              // Subject filter tabs
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.grey[300]!),
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<int?>(
-                      value: selectedSubjectId,
-                      isExpanded: true,
-                      hint: const Text('All Subjects'),
-                      items: [
-                        const DropdownMenuItem<int?>(
-                          value: null,
-                          child: Text('All Subjects'),
-                        ),
-                        ...subjects.map((s) => DropdownMenuItem<int?>(
-                          value: s['id'] as int,
-                          child: Text(s['name'] ?? 'Unknown'),
-                        )),
-                      ],
-                      onChanged: _onSubjectChanged,
-                    ),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: SizedBox(
+                  height: 34,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: EdgeInsets.zero,
+                    children: [
+                      _filterChip(
+                        label: 'All (${allQuizzes.length})',
+                        selected: selectedSubjectFilterId == null,
+                        onTap: () =>
+                            setState(() => selectedSubjectFilterId = null),
+                      ),
+                      ..._subjectTabs.map((s) => _filterChip(
+                            label: '${s['name']} (${s['count']})',
+                            selected: selectedSubjectFilterId == s['id'],
+                            onTap: () => setState(() =>
+                                selectedSubjectFilterId = s['id'] as int),
+                          )),
+                    ],
                   ),
                 ),
               ),
-            space(12),
-            Expanded(
-              child: isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : quizzes.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.quiz_outlined, size: 64, color: Colors.grey[300]),
-                              space(12),
-                              Text('No quizzes found', style: style14Regular().copyWith(color: Colors.grey)),
-                            ],
-                          ),
-                        )
-                      : RefreshIndicator(
-                          onRefresh: _loadQuizzes,
-                          child: ListView.builder(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            itemCount: quizzes.length,
-                            itemBuilder: (context, index) {
-                              final quiz = quizzes[index];
-                              final isExpanded = expandedIndex == index;
-                              return GestureDetector(
-                                onTap: () {
-                                  setState(() {
-                                    expandedIndex = isExpanded ? null : index;
-                                  });
-                                },
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 200),
-                                  margin: const EdgeInsets.only(bottom: 12),
-                                  padding: const EdgeInsets.all(16),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(
-                                      color: isExpanded ? Colors.orange.withOpacity(0.4) : Colors.grey[200]!,
-                                    ),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.all(8),
-                                            decoration: BoxDecoration(
-                                              color: Colors.orange.withOpacity(0.1),
-                                              borderRadius: BorderRadius.circular(8),
-                                            ),
-                                            child: const Icon(Icons.quiz, color: Colors.orange, size: 22),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment: CrossAxisAlignment.start,
-                                              children: [
-                                                Text(quiz['title'] ?? '', style: style14Bold()),
-                                                space(2),
-                                                Text(
-                                                  '${quiz['chapter_title'] ?? ''} - ${quiz['textbook_title'] ?? ''}',
-                                                  style: style12Regular().copyWith(color: Colors.grey[600]),
-                                                  maxLines: 1,
-                                                  overflow: TextOverflow.ellipsis,
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          Icon(
-                                            isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
-                                            color: Colors.grey[400],
-                                          ),
-                                        ],
-                                      ),
-                                      space(12),
-                                      Row(
-                                        children: [
-                                          _infoChip(Icons.help_outline, '${quiz['question_count'] ?? 0} questions'),
-                                          const SizedBox(width: 12),
-                                          _infoChip(Icons.timer, quiz['time_limit'] != null && quiz['time_limit'] > 0 ? '${quiz['time_limit']} min' : 'No limit'),
-                                          const SizedBox(width: 12),
-                                          _infoChip(Icons.people, '${quiz['result_count'] ?? 0} attempts'),
-                                        ],
-                                      ),
-                                      // Expanded details
-                                      if (isExpanded) ...[
-                                        space(12),
-                                        const Divider(),
-                                        space(8),
-                                        _detailRow('Pass Mark', '${quiz['pass_mark'] ?? 0}%'),
-                                        _detailRow('Total Marks', '${quiz['total_marks'] ?? 0}'),
-                                        _detailRow('Max Attempts', quiz['attempts'] != null ? '${quiz['attempts']}' : 'Unlimited'),
-                                        _detailRow('Status', quiz['status'] ?? 'active'),
-                                        if (quiz['description'] != null && quiz['description'].toString().isNotEmpty) ...[
-                                          space(8),
-                                          Text('Description:', style: style12Bold()),
-                                          space(4),
-                                          Text(
-                                            quiz['description'],
-                                            style: style12Regular().copyWith(color: Colors.grey[700]),
-                                          ),
-                                        ],
-                                        space(12),
-                                        SizedBox(
-                                          width: double.infinity,
-                                          child: ElevatedButton.icon(
-                                            onPressed: () {
-                                              Navigator.push(
-                                                context,
-                                                MaterialPageRoute(
-                                                  builder: (_) => TeacherQuizResultsPage(
-                                                    quizId: quiz['id'],
-                                                    quizTitle: quiz['title'] ?? 'Quiz',
-                                                  ),
-                                                ),
-                                              );
-                                            },
-                                            icon: const Icon(Icons.bar_chart, size: 18),
-                                            label: Text('View Results (${quiz['result_count'] ?? 0})'),
-                                            style: ElevatedButton.styleFrom(
-                                              backgroundColor: Colors.orange,
-                                              foregroundColor: Colors.white,
-                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                              padding: const EdgeInsets.symmetric(vertical: 10),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-            ),
+              const Divider(height: 1),
+
+              // List
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: _loadQuizzes,
+                  child: ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                    itemCount: _filteredQuizzes.length,
+                    itemBuilder: (context, index) =>
+                        _quizCard(_filteredQuizzes[index]),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
   }
 
-  Widget _detailRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  Widget _filterChip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        margin: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF6366F1) : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+              color:
+                  selected ? const Color(0xFF6366F1) : Colors.grey[300]!),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? Colors.white : Colors.grey[700],
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _quizCard(dynamic quiz) {
+    final title = (quiz['title'] ?? '').toString();
+    final description = HtmlUtils.stripAndLimit(quiz['description'], maxLength: 90);
+    final subjectName = (quiz['subject_name'] ?? '').toString();
+    final chapter = (quiz['chapter_title'] ?? '').toString();
+    final textbook = (quiz['textbook_title'] ?? '').toString();
+    final timeLimit = quiz['time_limit'];
+    final passMark = quiz['pass_mark'];
+    final questionCount = quiz['question_count'] ?? 0;
+    final resultCount = quiz['result_count'] ?? 0;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.grey[200]!),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: style12Regular().copyWith(color: Colors.grey[600])),
-          Text(value, style: style12Bold()),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: style16Bold().copyWith(fontSize: 15),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis),
+                    if (description.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(description,
+                          style: style12Regular()
+                              .copyWith(color: Colors.grey[600]),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (subjectName.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF6366F1).withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    subjectName,
+                    style: const TextStyle(
+                      color: Color(0xFF6366F1),
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          if (chapter.isNotEmpty || textbook.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Icon(Icons.menu_book, size: 12, color: Colors.grey[500]),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    [chapter, textbook].where((s) => s.isNotEmpty).join(' • '),
+                    style: style12Regular()
+                        .copyWith(color: Colors.grey[600], fontSize: 11),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _tag(Icons.help_outline, '$questionCount Q', Colors.blue),
+              if (timeLimit != null)
+                _tag(Icons.access_time, '${timeLimit} min', Colors.orange),
+              if (passMark != null)
+                _tag(Icons.flag, 'Pass $passMark%', Colors.green),
+              _tag(Icons.groups, '$resultCount attempts', Colors.purple),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => TeacherQuizResultsPage(
+                          quizId: quiz['id'],
+                          quizTitle: title,
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.analytics, size: 16),
+                  label: const Text('Results',
+                      style: TextStyle(fontSize: 12)),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF6366F1),
+                    side: const BorderSide(color: Color(0xFF6366F1)),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8)),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
   }
 
-  Widget _infoChip(IconData icon, String text) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 14, color: Colors.grey[500]),
-        const SizedBox(width: 4),
-        Text(text, style: style12Regular().copyWith(color: Colors.grey[600])),
-      ],
+  Widget _tag(IconData icon, String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 3),
+          Text(text,
+              style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: color)),
+        ],
+      ),
+    );
+  }
+
+  Widget _emptyState() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.quiz_outlined, size: 64, color: Colors.grey[300]),
+          space(12),
+          Text('No quizzes yet',
+              style: style14Regular().copyWith(color: Colors.grey)),
+          space(4),
+          Text('Tap Create Quiz to add one',
+              style: style12Regular().copyWith(color: Colors.grey[400])),
+        ],
+      ),
     );
   }
 }

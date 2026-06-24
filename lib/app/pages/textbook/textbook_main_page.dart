@@ -11,6 +11,7 @@ import 'package:webinar/app/pages/textbook/textbook_dashboard_page.dart';
 import 'package:webinar/app/pages/textbook/textbook_assignments_page.dart';
 import 'package:webinar/app/pages/textbook/textbook_quizzes_page.dart';
 import 'package:webinar/app/pages/textbook/textbook_notices_page.dart';
+import 'package:webinar/app/pages/textbook/textbook_progress_report_page.dart';
 import 'package:webinar/app/pages/textbook/text_home_page/textbook_home_page.dart';
 import 'package:webinar/app/providers/drawer_provider.dart';
 import 'package:webinar/app/providers/page_provider.dart';
@@ -207,6 +208,8 @@ class _TextBookMainPageState extends State<TextBookMainPage> {
         return const TextbookQuizzesPage();
       case TextbookPageType.notices:
         return const TextbookNoticesPage();
+      case TextbookPageType.progressReport:
+        return const TextbookProgressReportPage();
     }
   }
 }

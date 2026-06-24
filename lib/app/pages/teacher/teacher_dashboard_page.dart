@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:webinar/app/services/textbook_service/teacher_service.dart';
 import 'package:webinar/common/common.dart';
 import 'package:webinar/common/data/app_data.dart';
+import 'package:webinar/common/utils/html_utils.dart';
 import 'package:webinar/common/utils/object_instance.dart';
 import 'package:webinar/config/colors.dart';
 import 'package:webinar/config/styles.dart';
@@ -356,7 +357,7 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
                 Text(notice['title'] ?? '', style: style14Bold(), maxLines: 1, overflow: TextOverflow.ellipsis),
                 space(2),
                 Text(
-                  notice['message'] ?? '',
+                  HtmlUtils.stripTags(notice['message']),
                   style: style12Regular().copyWith(color: Colors.grey[600]),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -456,7 +457,6 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
               getTitlesWidget: (value, meta) {
                 final idx = value.toInt();
                 if (idx < 0 || idx >= chartMonths.length) return const SizedBox.shrink();
-                // Show short month name (e.g., "Nov" from "Nov 2025")
                 final label = chartMonths[idx].split(' ').first;
                 return Padding(
                   padding: const EdgeInsets.only(top: 8),

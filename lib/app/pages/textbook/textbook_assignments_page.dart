@@ -3,24 +3,30 @@ import 'package:provider/provider.dart';
 import 'package:webinar/app/providers/textbook_page_provider.dart';
 import 'package:webinar/app/services/textbook_service/textbook_service.dart';
 import 'package:webinar/common/common.dart';
+import 'package:webinar/common/utils/object_instance.dart';
 import 'package:webinar/config/colors.dart';
 import 'package:webinar/config/styles.dart';
 
+/// Student "My Assignments" page — redesigned to match the new textbook
+/// detail page visual language (purple gradient hero + stat cards + clean
+/// filter chips + modern list cards).
 class TextbookAssignmentsPage extends StatefulWidget {
   const TextbookAssignmentsPage({super.key});
 
   @override
-  State<TextbookAssignmentsPage> createState() => _TextbookAssignmentsPageState();
+  State<TextbookAssignmentsPage> createState() =>
+      _TextbookAssignmentsPageState();
 }
 
 class _TextbookAssignmentsPageState extends State<TextbookAssignmentsPage> {
   bool isLoading = true;
   List<dynamic> assignments = [];
-  Map<String, dynamic> grouped = {};
   int totalCount = 0;
   int pendingCount = 0;
   int submittedCount = 0;
-  int gradedCount = 0;
+  int passedCount = 0;
+  int failedCount = 0;
+  int resubmitCount = 0;
   String selectedFilter = 'all';
 
   @override
@@ -33,15 +39,15 @@ class _TextbookAssignmentsPageState extends State<TextbookAssignmentsPage> {
     setState(() => isLoading = true);
     try {
       final data = await TextbookService.getStudentAssignments();
-
       if (data != null) {
         setState(() {
           assignments = data['assignments'] ?? [];
-          grouped = Map<String, dynamic>.from(data['grouped'] ?? {});
           totalCount = data['total'] ?? 0;
           pendingCount = data['pending'] ?? 0;
           submittedCount = data['submitted'] ?? 0;
-          gradedCount = data['graded'] ?? 0;
+          passedCount = data['passed'] ?? 0;
+          failedCount = data['failed'] ?? 0;
+          resubmitCount = data['resubmit'] ?? 0;
         });
       }
     } catch (e) {
@@ -50,121 +56,45 @@ class _TextbookAssignmentsPageState extends State<TextbookAssignmentsPage> {
     setState(() => isLoading = false);
   }
 
-  List<dynamic> get filteredAssignments {
+  List<dynamic> get _filtered {
     if (selectedFilter == 'all') return assignments;
-    return assignments.where((a) => a['submission_status'] == selectedFilter).toList();
+    return assignments
+        .where((a) => a['submission_status'] == selectedFilter)
+        .toList();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: backgroundWhite(),
+      backgroundColor: const Color(0xFFF7F8FA),
       body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header with back button
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 20, 0),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back),
-                    onPressed: () {
-                      // Go back to dashboard via provider
-                      final provider = Provider.of<TextbookPageProvider>(context, listen: false);
-                      provider.goToDashboard();
-                    },
+        child: RefreshIndicator(
+          onRefresh: _loadAssignments,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverToBoxAdapter(child: _topBar()),
+              SliverToBoxAdapter(child: _hero()),
+              SliverToBoxAdapter(child: _statsRow()),
+              SliverToBoxAdapter(child: _filterChips()),
+              if (isLoading)
+                const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_filtered.isEmpty)
+                SliverFillRemaining(
+                    hasScrollBody: false, child: _emptyState())
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                  sliver: SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (_, i) => _assignmentCard(_filtered[i]),
+                      childCount: _filtered.length,
+                    ),
                   ),
-                  Text(
-                    'My Assignments',
-                    style: style16Bold().copyWith(fontSize: 22),
-                  ),
-                ],
-              ),
-            ),
-
-            space(16),
-
-            // Stats row
-            if (!isLoading)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Row(
-                  children: [
-                    _buildStatChip('All', totalCount, selectedFilter == 'all', () {
-                      setState(() => selectedFilter = 'all');
-                    }),
-                    space(0, width: 8),
-                    _buildStatChip('Pending', pendingCount, selectedFilter == 'not_submitted', () {
-                      setState(() => selectedFilter = 'not_submitted');
-                    }),
-                    space(0, width: 8),
-                    _buildStatChip('Submitted', submittedCount, selectedFilter == 'submitted', () {
-                      setState(() => selectedFilter = 'submitted');
-                    }),
-                    space(0, width: 8),
-                    _buildStatChip('Graded', gradedCount, selectedFilter == 'graded', () {
-                      setState(() => selectedFilter = 'graded');
-                    }),
-                  ],
                 ),
-              ),
-
-            space(16),
-
-            // Content
-            Expanded(
-              child: isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : filteredAssignments.isEmpty
-                      ? _buildEmptyState()
-                      : RefreshIndicator(
-                          onRefresh: _loadAssignments,
-                          child: ListView.builder(
-                            padding: const EdgeInsets.symmetric(horizontal: 20),
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            itemCount: filteredAssignments.length,
-                            itemBuilder: (context, index) {
-                              return _buildAssignmentCard(filteredAssignments[index]);
-                            },
-                          ),
-                        ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStatChip(String label, int count, bool isSelected, VoidCallback onTap) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: isSelected ? purplePrimary() : Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: isSelected ? purplePrimary() : greyE7),
-          ),
-          child: Column(
-            children: [
-              Text(
-                '$count',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  color: isSelected ? Colors.white : Colors.black,
-                ),
-              ),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 10,
-                  color: isSelected ? Colors.white70 : greyB2,
-                ),
-              ),
             ],
           ),
         ),
@@ -172,176 +102,339 @@ class _TextbookAssignmentsPageState extends State<TextbookAssignmentsPage> {
     );
   }
 
-  Widget _buildEmptyState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+  // ─── Top bar ───
+  Widget _topBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 16, 0),
+      child: Row(
         children: [
-          Icon(Icons.assignment_outlined, size: 64, color: greyE7),
-          space(12),
-          Text('No assignments found', style: style14Regular().copyWith(color: greyB2)),
+          IconButton(
+            icon: const Icon(Icons.arrow_back, size: 26),
+            onPressed: () {
+              Provider.of<TextbookPageProvider>(context, listen: false)
+                  .goToDashboard();
+            },
+          ),
+          const SizedBox(width: 4),
+          Text('My Assignments',
+              style: style18Bold().copyWith(fontSize: 20)),
         ],
       ),
     );
   }
 
-  Widget _buildAssignmentCard(Map<String, dynamic> assignment) {
-    final status = assignment['submission_status'] ?? 'not_submitted';
-    final isExpired = assignment['is_expired'] == true;
+  // ─── Hero ───
+  Widget _hero() {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.22),
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.assignment,
+                color: Colors.white, size: 24),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Assignments',
+                    style: TextStyle(color: Colors.white70, fontSize: 12)),
+                const SizedBox(height: 2),
+                Text('$totalCount total',
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                Text(
+                    '$pendingCount pending · $submittedCount awaiting review',
+                    style: const TextStyle(
+                        color: Colors.white70, fontSize: 11),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ─── Stats ───
+  Widget _statsRow() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          Expanded(
+              child: _statCard('$passedCount', 'Passed',
+                  Icons.check_circle, const Color(0xFF10B981))),
+          const SizedBox(width: 8),
+          Expanded(
+              child: _statCard('$failedCount', 'Failed',
+                  Icons.cancel, const Color(0xFFEF4444))),
+          const SizedBox(width: 8),
+          Expanded(
+              child: _statCard('$resubmitCount', 'Resubmit',
+                  Icons.replay, const Color(0xFFF59E0B))),
+          const SizedBox(width: 8),
+          Expanded(
+              child: _statCard('$pendingCount', 'Pending',
+                  Icons.pending_outlined, Colors.grey)),
+        ],
+      ),
+    );
+  }
+
+  Widget _statCard(String value, String label, IconData icon, Color color) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey[200]!),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 18),
+          const SizedBox(height: 8),
+          Text(value, style: style18Bold().copyWith(fontSize: 17)),
+          Text(label,
+              style: style12Regular()
+                  .copyWith(color: Colors.grey[600], fontSize: 10)),
+        ],
+      ),
+    );
+  }
+
+  // ─── Filter chips ───
+  Widget _filterChips() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      child: SizedBox(
+        height: 34,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: [
+            _filterChip('All ($totalCount)', 'all'),
+            _filterChip('Pending ($pendingCount)', 'not_submitted'),
+            _filterChip('Submitted ($submittedCount)', 'submitted'),
+            _filterChip('Passed ($passedCount)', 'passed'),
+            _filterChip('Failed ($failedCount)', 'failed'),
+            _filterChip('Resubmit ($resubmitCount)', 'resubmit'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _filterChip(String label, String value) {
+    final selected = selectedFilter == value;
+    return GestureDetector(
+      onTap: () => setState(() => selectedFilter = value),
+      child: Container(
+        margin: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF6366F1) : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+              color: selected ? const Color(0xFF6366F1) : Colors.grey[300]!),
+        ),
+        alignment: Alignment.center,
+        child: Text(label,
+            style: TextStyle(
+                color: selected ? Colors.white : Colors.grey[700],
+                fontSize: 12,
+                fontWeight: FontWeight.w600)),
+      ),
+    );
+  }
+
+  // ─── Assignment card ───
+  Widget _assignmentCard(dynamic a) {
+    final status = (a['submission_status'] ?? 'not_submitted').toString();
+    final isExpired = a['is_expired'] == true;
 
     Color statusColor;
     String statusLabel;
     IconData statusIcon;
-
     switch (status) {
-      case 'graded':
-        statusColor = Colors.green;
-        statusLabel = 'Graded';
+      case 'passed':
+        statusColor = const Color(0xFF10B981);
+        statusLabel = 'Passed';
         statusIcon = Icons.check_circle;
         break;
+      case 'failed':
+        statusColor = const Color(0xFFEF4444);
+        statusLabel = 'Failed';
+        statusIcon = Icons.cancel;
+        break;
+      case 'resubmit':
+        statusColor = const Color(0xFFF59E0B);
+        statusLabel = 'Resubmit';
+        statusIcon = Icons.replay;
+        break;
       case 'submitted':
-        statusColor = Colors.blue;
+        statusColor = const Color(0xFF3B82F6);
         statusLabel = 'Submitted';
         statusIcon = Icons.upload_file;
         break;
-      case 'returned':
-        statusColor = Colors.orange;
-        statusLabel = 'Returned';
-        statusIcon = Icons.replay;
-        break;
       default:
-        statusColor = isExpired ? Colors.red : Colors.grey;
+        statusColor = isExpired ? const Color(0xFFEF4444) : Colors.grey;
         statusLabel = isExpired ? 'Expired' : 'Pending';
         statusIcon = isExpired ? Icons.timer_off : Icons.pending_actions;
     }
 
     return GestureDetector(
       onTap: () {
-        // Navigate to assignment detail
         nextRoute('/chapter_content', arguments: {
-          'textbookId': assignment['textbook_id'],
-          'chapterId': assignment['chapter_id'],
-          'chapterTitle': assignment['chapter_title'],
+          'textbookId': a['textbook_id'],
+          'chapterId': a['chapter_id'],
+          'chapterTitle': a['chapter_title'],
         });
       },
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: greyE7),
+          border: Border.all(color: Colors.grey[200]!),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Title and status
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(8),
+                    color: statusColor.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Icon(Icons.assignment, color: statusColor, size: 22),
+                  alignment: Alignment.center,
+                  child: Icon(Icons.assignment, color: statusColor, size: 20),
                 ),
-                space(0, width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        assignment['title'] ?? '',
-                        style: style14Bold(),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      space(2),
-                      Text(
-                        assignment['chapter_title'] ?? '',
-                        style: style12Regular().copyWith(color: greyB2),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      Text((a['title'] ?? '').toString(),
+                          style: style14Bold().copyWith(fontSize: 13),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: 2),
+                      Text((a['chapter_title'] ?? '').toString(),
+                          style: style12Regular().copyWith(
+                              color: Colors.grey[600], fontSize: 11),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis),
                     ],
                   ),
                 ),
-                space(0, width: 8),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
+                    color: statusColor.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(statusIcon, color: statusColor, size: 14),
-                      const SizedBox(width: 4),
-                      Text(
-                        statusLabel,
-                        style: TextStyle(
-                          color: statusColor,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                      Icon(statusIcon, size: 11, color: statusColor),
+                      const SizedBox(width: 3),
+                      Text(statusLabel,
+                          style: TextStyle(
+                              color: statusColor,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600)),
                     ],
                   ),
                 ),
               ],
             ),
-
-            space(10),
-
-            // Subject > Textbook breadcrumb
+            const SizedBox(height: 10),
             Row(
               children: [
-                Icon(Icons.menu_book, size: 14, color: greyB2),
-                space(0, width: 6),
+                Icon(Icons.menu_book, size: 12, color: Colors.grey[500]),
+                const SizedBox(width: 4),
                 Expanded(
                   child: Text(
-                    '${assignment['subject_title']} > ${assignment['textbook_title']}',
-                    style: style12Regular().copyWith(color: greyB2),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                      '${a['subject_title'] ?? ''} · ${a['textbook_title'] ?? ''}',
+                      style: style12Regular().copyWith(
+                          color: Colors.grey[600], fontSize: 11),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
                 ),
               ],
             ),
-
-            space(8),
-
-            // Bottom row: deadline + grade
+            const SizedBox(height: 8),
             Row(
               children: [
-                Icon(Icons.calendar_today, size: 14, color: greyB2),
-                space(0, width: 4),
+                Icon(Icons.calendar_today,
+                    size: 12,
+                    color: isExpired ? Colors.red : Colors.grey[500]),
+                const SizedBox(width: 4),
                 Text(
-                  assignment['formatted_deadline'] ?? 'No deadline',
-                  style: style12Regular().copyWith(
-                    color: isExpired ? Colors.red : greyB2,
-                  ),
-                ),
+                    (a['formatted_deadline'] ?? 'No deadline').toString(),
+                    style: style12Regular().copyWith(
+                        color: isExpired ? Colors.red : Colors.grey[600],
+                        fontSize: 11)),
                 const Spacer(),
-                if (assignment['grade'] != null) ...[
+                if (a['grade'] != null)
                   Text(
-                    'Grade: ${assignment['grade']}/${assignment['max_grade']}',
-                    style: style12Bold().copyWith(
-                      color: (assignment['grade'] >= (assignment['pass_grade'] ?? 0))
-                          ? Colors.green
-                          : Colors.red,
-                    ),
-                  ),
-                ] else ...[
-                  Text(
-                    'Max: ${assignment['max_grade']}',
-                    style: style12Regular().copyWith(color: greyB2),
-                  ),
-                ],
+                      'Grade: ${a['grade']}/${a['max_grade']}',
+                      style: style12Bold().copyWith(
+                          color: ((a['grade'] ?? 0) as num) >=
+                                  ((a['pass_grade'] ?? 0) as num)
+                              ? const Color(0xFF10B981)
+                              : const Color(0xFFEF4444),
+                          fontSize: 11))
+                else
+                  Text('Max: ${a['max_grade'] ?? '-'}',
+                      style: style12Regular().copyWith(
+                          color: Colors.grey[600], fontSize: 11)),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyState() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 50),
+      child: Center(
+        child: Column(
+          children: [
+            Icon(Icons.assignment_outlined,
+                size: 64, color: Colors.grey[300]),
+            const SizedBox(height: 12),
+            Text('No assignments found',
+                style: style14Regular().copyWith(color: Colors.grey)),
           ],
         ),
       ),

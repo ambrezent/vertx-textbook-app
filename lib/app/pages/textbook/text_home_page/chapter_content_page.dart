@@ -10,6 +10,7 @@ import 'package:webinar/common/components.dart';
 import 'package:webinar/common/enums/error_enum.dart';
 import 'package:webinar/common/utils/app_text.dart';
 import 'package:webinar/common/utils/constants.dart';
+import 'package:webinar/common/utils/html_utils.dart';
 import 'package:webinar/config/colors.dart';
 import 'package:webinar/config/styles.dart';
 import 'package:shimmer/shimmer.dart';
@@ -130,7 +131,7 @@ class _ChapterContentPageState extends State<ChapterContentPage> {
           // Chapter Description
           if (chapterContent!.description.isNotEmpty) ...[
             Text(
-              chapterContent!.description,
+              HtmlUtils.stripTags(chapterContent!.description),
               style: style14Regular().copyWith(color: greyText()),
             ),
             space(20),
@@ -283,13 +284,7 @@ class _ChapterContentPageState extends State<ChapterContentPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (media.description.isNotEmpty) ...[
-                  Text(
-                    media.description,
-                    style: style14Medium(),
-                  ),
-                  space(12),
-                ],
+                // Play/View buttons first
                 Row(
                   children: [
                     if (media.hasVideos || media.externalVideos.isNotEmpty) ...[
@@ -326,6 +321,42 @@ class _ChapterContentPageState extends State<ChapterContentPage> {
                     ],
                   ],
                 ),
+                // Topic title + description shown BELOW the content viewer
+                if (media.description.isNotEmpty) ...[
+                  space(12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8F9FA),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFE9ECEF)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.bookmark, size: 16, color: purplePrimary()),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Topic Details',
+                              style: style12Bold().copyWith(color: const Color(0xFF343A40)),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          HtmlUtils.stripTags(media.description),
+                          style: style14Regular().copyWith(
+                            color: const Color(0xFF6C757D),
+                            height: 1.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
