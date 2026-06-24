@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:webinar/app/pages/textbook/text_home_page/textbook_quiz_page.dart';
 import 'package:webinar/app/providers/textbook_page_provider.dart';
 import 'package:webinar/app/services/textbook_service/textbook_service.dart';
 import 'package:webinar/common/common.dart';
 import 'package:webinar/config/colors.dart';
 import 'package:webinar/config/styles.dart';
 
+/// Student "My Quizzes" page — redesigned with purple gradient hero + stat
+/// cards + clean filter chips + modern list cards.
 class TextbookQuizzesPage extends StatefulWidget {
   const TextbookQuizzesPage({super.key});
 
@@ -32,7 +35,6 @@ class _TextbookQuizzesPageState extends State<TextbookQuizzesPage> {
     setState(() => isLoading = true);
     try {
       final data = await TextbookService.getStudentQuizzes();
-
       if (data != null) {
         setState(() {
           quizzes = data['quizzes'] ?? [];
@@ -48,117 +50,49 @@ class _TextbookQuizzesPageState extends State<TextbookQuizzesPage> {
     setState(() => isLoading = false);
   }
 
-  List<dynamic> get filteredQuizzes {
+  List<dynamic> get _filtered {
     if (selectedFilter == 'all') return quizzes;
+    if (selectedFilter == 'not_attempted') {
+      return quizzes
+          .where((q) =>
+              (q['status'] ?? 'not_attempted').toString() == 'not_attempted')
+          .toList();
+    }
     return quizzes.where((q) => q['status'] == selectedFilter).toList();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: backgroundWhite(),
+      backgroundColor: const Color(0xFFF7F8FA),
       body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 20, 0),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back),
-                    onPressed: () {
-                      final provider = Provider.of<TextbookPageProvider>(context, listen: false);
-                      provider.goToDashboard();
-                    },
+        child: RefreshIndicator(
+          onRefresh: _loadQuizzes,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverToBoxAdapter(child: _topBar()),
+              SliverToBoxAdapter(child: _hero()),
+              SliverToBoxAdapter(child: _statsRow()),
+              SliverToBoxAdapter(child: _filterChips()),
+              if (isLoading)
+                const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_filtered.isEmpty)
+                SliverFillRemaining(
+                    hasScrollBody: false, child: _emptyState())
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                  sliver: SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (_, i) => _quizCard(_filtered[i]),
+                      childCount: _filtered.length,
+                    ),
                   ),
-                  Text(
-                    'My Quizzes',
-                    style: style16Bold().copyWith(fontSize: 22),
-                  ),
-                ],
-              ),
-            ),
-
-            space(16),
-
-            if (!isLoading)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Row(
-                  children: [
-                    _buildStatChip('All', totalCount, selectedFilter == 'all', () {
-                      setState(() => selectedFilter = 'all');
-                    }),
-                    space(0, width: 8),
-                    _buildStatChip('New', notAttemptedCount, selectedFilter == 'not_attempted', () {
-                      setState(() => selectedFilter = 'not_attempted');
-                    }),
-                    space(0, width: 8),
-                    _buildStatChip('Passed', passedCount, selectedFilter == 'passed', () {
-                      setState(() => selectedFilter = 'passed');
-                    }),
-                    space(0, width: 8),
-                    _buildStatChip('Failed', failedCount, selectedFilter == 'failed', () {
-                      setState(() => selectedFilter = 'failed');
-                    }),
-                  ],
                 ),
-              ),
-
-            space(16),
-
-            Expanded(
-              child: isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : filteredQuizzes.isEmpty
-                      ? _buildEmptyState()
-                      : RefreshIndicator(
-                          onRefresh: _loadQuizzes,
-                          child: ListView.builder(
-                            padding: const EdgeInsets.symmetric(horizontal: 20),
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            itemCount: filteredQuizzes.length,
-                            itemBuilder: (context, index) {
-                              return _buildQuizCard(filteredQuizzes[index]);
-                            },
-                          ),
-                        ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStatChip(String label, int count, bool isSelected, VoidCallback onTap) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: isSelected ? purplePrimary() : Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: isSelected ? purplePrimary() : greyE7),
-          ),
-          child: Column(
-            children: [
-              Text(
-                '$count',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  color: isSelected ? Colors.white : Colors.black,
-                ),
-              ),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 10,
-                  color: isSelected ? Colors.white70 : greyB2,
-                ),
-              ),
             ],
           ),
         ),
@@ -166,63 +100,210 @@ class _TextbookQuizzesPageState extends State<TextbookQuizzesPage> {
     );
   }
 
-  Widget _buildEmptyState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+  Widget _topBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 16, 0),
+      child: Row(
         children: [
-          Icon(Icons.quiz_outlined, size: 64, color: greyE7),
-          space(12),
-          Text('No quizzes found', style: style14Regular().copyWith(color: greyB2)),
+          IconButton(
+            icon: const Icon(Icons.arrow_back, size: 26),
+            onPressed: () {
+              Provider.of<TextbookPageProvider>(context, listen: false)
+                  .goToDashboard();
+            },
+          ),
+          const SizedBox(width: 4),
+          Text('My Quizzes', style: style18Bold().copyWith(fontSize: 20)),
         ],
       ),
     );
   }
 
-  Widget _buildQuizCard(Map<String, dynamic> quiz) {
-    final status = quiz['status'] ?? 'not_attempted';
-    final isExpired = quiz['is_expired'] == true;
-    final canAttempt = quiz['can_attempt'] == true;
+  Widget _hero() {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.22),
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.quiz, color: Colors.white, size: 24),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Quizzes',
+                    style: TextStyle(color: Colors.white70, fontSize: 12)),
+                const SizedBox(height: 2),
+                Text('$totalCount total',
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                Text(
+                    '$notAttemptedCount not attempted · $passedCount passed',
+                    style: const TextStyle(
+                        color: Colors.white70, fontSize: 11),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statsRow() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          Expanded(
+              child: _statCard('$totalCount', 'Total',
+                  Icons.quiz, const Color(0xFF6366F1))),
+          const SizedBox(width: 8),
+          Expanded(
+              child: _statCard('$notAttemptedCount', 'Pending',
+                  Icons.schedule, const Color(0xFFF59E0B))),
+          const SizedBox(width: 8),
+          Expanded(
+              child: _statCard('$passedCount', 'Passed',
+                  Icons.check_circle, const Color(0xFF10B981))),
+          const SizedBox(width: 8),
+          Expanded(
+              child: _statCard('$failedCount', 'Failed',
+                  Icons.cancel, const Color(0xFFEF4444))),
+        ],
+      ),
+    );
+  }
+
+  Widget _statCard(String value, String label, IconData icon, Color color) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey[200]!),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 18),
+          const SizedBox(height: 8),
+          Text(value, style: style18Bold().copyWith(fontSize: 17)),
+          Text(label,
+              style: style12Regular()
+                  .copyWith(color: Colors.grey[600], fontSize: 10)),
+        ],
+      ),
+    );
+  }
+
+  Widget _filterChips() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      child: SizedBox(
+        height: 34,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: [
+            _filterChip('All ($totalCount)', 'all'),
+            _filterChip('Pending ($notAttemptedCount)', 'not_attempted'),
+            _filterChip('Passed ($passedCount)', 'passed'),
+            _filterChip('Failed ($failedCount)', 'failed'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _filterChip(String label, String value) {
+    final selected = selectedFilter == value;
+    return GestureDetector(
+      onTap: () => setState(() => selectedFilter = value),
+      child: Container(
+        margin: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF6366F1) : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+              color:
+                  selected ? const Color(0xFF6366F1) : Colors.grey[300]!),
+        ),
+        alignment: Alignment.center,
+        child: Text(label,
+            style: TextStyle(
+                color: selected ? Colors.white : Colors.grey[700],
+                fontSize: 12,
+                fontWeight: FontWeight.w600)),
+      ),
+    );
+  }
+
+  Widget _quizCard(dynamic q) {
+    final status = (q['status'] ?? 'not_attempted').toString();
 
     Color statusColor;
     String statusLabel;
     IconData statusIcon;
-
     switch (status) {
       case 'passed':
-        statusColor = Colors.green;
+        statusColor = const Color(0xFF10B981);
         statusLabel = 'Passed';
         statusIcon = Icons.check_circle;
         break;
       case 'failed':
-        statusColor = Colors.red;
+        statusColor = const Color(0xFFEF4444);
         statusLabel = 'Failed';
         statusIcon = Icons.cancel;
         break;
-      case 'attempted':
-        statusColor = Colors.orange;
-        statusLabel = 'Attempted';
-        statusIcon = Icons.pending;
-        break;
       default:
-        statusColor = isExpired ? Colors.red : Colors.blue;
-        statusLabel = isExpired ? 'Expired' : 'New';
-        statusIcon = isExpired ? Icons.timer_off : Icons.quiz;
+        statusColor = const Color(0xFFF59E0B);
+        statusLabel = 'Pending';
+        statusIcon = Icons.schedule;
     }
+
+    final timeLimit = q['time_limit'];
+    final totalQuestions = q['total_questions'] ?? q['question_count'] ?? 0;
+    final userGrade = q['user_grade'];
+    final totalGrade = q['total_grade'];
+    final percentage = q['percentage'];
 
     return GestureDetector(
       onTap: () {
-        nextRoute('/textbook-quiz', arguments: {
-          'quizId': quiz['id'],
-        });
+        Navigator.pushNamed(
+          context,
+          TextbookQuizPage.pageName,
+          arguments: {'quizId': q['id']},
+        );
       },
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: greyE7),
+          border: Border.all(color: Colors.grey[200]!),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -230,114 +311,98 @@ class _TextbookQuizzesPageState extends State<TextbookQuizzesPage> {
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(8),
+                    color: statusColor.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Icon(Icons.quiz, color: statusColor, size: 22),
+                  alignment: Alignment.center,
+                  child: Icon(Icons.quiz, color: statusColor, size: 20),
                 ),
-                space(0, width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        quiz['title'] ?? '',
-                        style: style14Bold(),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      space(2),
-                      Text(
-                        quiz['chapter_title'] ?? '',
-                        style: style12Regular().copyWith(color: greyB2),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      Text((q['title'] ?? '').toString(),
+                          style: style14Bold().copyWith(fontSize: 13),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: 2),
+                      Text((q['chapter_title'] ?? '').toString(),
+                          style: style12Regular().copyWith(
+                              color: Colors.grey[600], fontSize: 11),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis),
                     ],
                   ),
                 ),
-                space(0, width: 8),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
+                    color: statusColor.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(statusIcon, color: statusColor, size: 14),
-                      const SizedBox(width: 4),
-                      Text(
-                        statusLabel,
-                        style: TextStyle(
-                          color: statusColor,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                      Icon(statusIcon, size: 11, color: statusColor),
+                      const SizedBox(width: 3),
+                      Text(statusLabel,
+                          style: TextStyle(
+                              color: statusColor,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600)),
                     ],
                   ),
                 ),
               ],
             ),
-
-            space(10),
-
+            const SizedBox(height: 10),
             Row(
               children: [
-                Icon(Icons.menu_book, size: 14, color: greyB2),
-                space(0, width: 6),
-                Expanded(
-                  child: Text(
-                    '${quiz['subject_title']} > ${quiz['textbook_title']}',
-                    style: style12Regular().copyWith(color: greyB2),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-
-            space(8),
-
-            Row(
-              children: [
-                Icon(Icons.help_outline, size: 14, color: greyB2),
-                space(0, width: 4),
-                Text(
-                  '${quiz['question_count'] ?? 0} questions',
-                  style: style12Regular().copyWith(color: greyB2),
-                ),
-                space(0, width: 16),
-                Icon(Icons.timer_outlined, size: 14, color: greyB2),
-                space(0, width: 4),
-                Text(
-                  quiz['time_limit'] != null && quiz['time_limit'] > 0
-                      ? '${quiz['time_limit']} min'
-                      : 'No limit',
-                  style: style12Regular().copyWith(color: greyB2),
-                ),
-                const Spacer(),
-                if (quiz['best_percentage'] != null) ...[
-                  Text(
-                    'Best: ${quiz['best_percentage']}%',
-                    style: style12Bold().copyWith(
-                      color: (quiz['best_percentage'] >= (quiz['pass_mark'] ?? 0))
-                          ? Colors.green
-                          : Colors.red,
-                    ),
-                  ),
-                ] else if (canAttempt) ...[
-                  Text(
-                    'Not attempted',
-                    style: style12Regular().copyWith(color: greyB2),
-                  ),
+                Icon(Icons.help_outline, size: 12, color: Colors.grey[500]),
+                const SizedBox(width: 4),
+                Text('$totalQuestions questions',
+                    style: style12Regular().copyWith(
+                        color: Colors.grey[600], fontSize: 11)),
+                if (timeLimit != null && timeLimit > 0) ...[
+                  const SizedBox(width: 14),
+                  Icon(Icons.access_time, size: 12, color: Colors.grey[500]),
+                  const SizedBox(width: 4),
+                  Text('$timeLimit min',
+                      style: style12Regular().copyWith(
+                          color: Colors.grey[600], fontSize: 11)),
                 ],
+                const Spacer(),
+                if (userGrade != null && totalGrade != null)
+                  Text('$userGrade/$totalGrade',
+                      style: style12Bold().copyWith(
+                          color: statusColor, fontSize: 11))
+                else if (percentage != null)
+                  Text('${((percentage as num).toDouble()).toStringAsFixed(0)}%',
+                      style: style12Bold().copyWith(
+                          color: statusColor, fontSize: 11)),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyState() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 50),
+      child: Center(
+        child: Column(
+          children: [
+            Icon(Icons.quiz_outlined, size: 64, color: Colors.grey[300]),
+            const SizedBox(height: 12),
+            Text('No quizzes found',
+                style: style14Regular().copyWith(color: Colors.grey)),
           ],
         ),
       ),

@@ -127,7 +127,13 @@ void main() async {
       }
     }
   } catch (e) {
-    // ignore error
+    print('Firestore config fetch failed: $e');
+  }
+
+  // Fallback if Firestore didn't provide a base URL
+  if (Constants.dommain.isEmpty) {
+    Constants.dommain = 'https://sandbox.vertxlearning.com';
+    print('Using fallback base URL: ${Constants.dommain}');
   }
     
   await setupFlutterNotifications();

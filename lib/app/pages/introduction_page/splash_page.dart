@@ -57,9 +57,7 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
           nextRoute(InternetConnectionPage.pageName, isClearBackRoutes: true);
         }else{
 
-          // Check for app update
-          bool shouldContinue = await _checkForUpdate();
-          if (!shouldContinue || !mounted) return;
+          // App version check disabled — stores handle update prompts.
 
           // Check for student textbook login
           bool isTextbookLoggedIn = await TextbookAuthService.isLoggedIn();
@@ -158,15 +156,16 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
 
             const Spacer(),const Spacer(),
 
-            Stack(
-              alignment: Alignment.center,
-              children: [
-                Center(
-                  child: Image.asset(
-                    'assets/image/png/logo_clear.png',
-                  ),
+            // Splash logo — new Vertx Textbook wordmark (horizontal lockup).
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 40),
+                child: SvgPicture.asset(
+                  'assets/image/svg/textbook-logo.svg',
+                  width: 320,
+                  fit: BoxFit.contain,
                 ),
-              ],
+              ),
             ),
 
             space(40),

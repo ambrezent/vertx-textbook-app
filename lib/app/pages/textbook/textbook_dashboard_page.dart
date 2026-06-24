@@ -1,18 +1,23 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:webinar/app/services/textbook_service/textbook_service.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:webinar/app/providers/textbook_page_provider.dart';
+import 'package:webinar/app/services/textbook_service/textbook_service.dart';
 import 'package:webinar/common/common.dart';
-import 'package:webinar/common/components.dart';
+import 'package:webinar/common/data/app_data.dart';
 import 'package:webinar/common/utils/object_instance.dart';
 import 'package:webinar/config/colors.dart';
 import 'package:webinar/config/styles.dart';
-import 'package:shimmer/shimmer.dart';
-import 'package:webinar/app/pages/textbook/text_home_page/textbook_home_page.dart';
 import 'package:webinar/locator.dart';
 
+/// Student dashboard — redesigned to mirror the new textbook detail page:
+///   • purple gradient hero with greeting + overall progress
+///   • 4 stat cards
+///   • quick action tiles (Textbooks / Assignments / Quizzes / Progress Report)
+///   • recent chapters / quiz results / assignments sections
 class TextbookDashboardPage extends StatefulWidget {
   static const String pageName = '/textbook_dashboard';
-  
+
   const TextbookDashboardPage({super.key});
 
   @override
@@ -22,18 +27,32 @@ class TextbookDashboardPage extends StatefulWidget {
 class _TextbookDashboardPageState extends State<TextbookDashboardPage> {
   Map<String, dynamic>? progressReport;
   bool isLoading = false;
+  String studentName = 'Student';
 
   @override
   void initState() {
     super.initState();
+    _loadUser();
     _loadProgressReport();
   }
 
-  Future<void> _loadProgressReport() async {
-    setState(() {
-      isLoading = true;
-    });
+  Future<void> _loadUser() async {
+    final userData = await AppData.getTextbookUser();
+    if (userData.isNotEmpty) {
+      try {
+        final userJson = jsonDecode(userData);
+        final name = userJson['name'] ??
+            userJson['full_name'] ??
+            userJson['student_temp_full_name'];
+        if (name != null && name.toString().isNotEmpty) {
+          setState(() => studentName = name.toString());
+        }
+      } catch (_) {}
+    }
+  }
 
+  Future<void> _loadProgressReport() async {
+    setState(() => isLoading = true);
     try {
       final report = await TextbookService.getProgressReport();
       setState(() {
@@ -41,248 +60,108 @@ class _TextbookDashboardPageState extends State<TextbookDashboardPage> {
         isLoading = false;
       });
     } catch (e) {
-      print('Error loading progress report: $e');
-      setState(() {
-        isLoading = false;
-      });
+      debugPrint('Error loading progress report: $e');
+      setState(() => isLoading = false);
     }
+  }
+
+  // ─────────── Derived stats ───────────
+  Map<String, dynamic> get _stats =>
+      Map<String, dynamic>.from(progressReport?['overall_stats'] ?? {});
+  List<dynamic> get _chapters =>
+      List<dynamic>.from(progressReport?['chapter_progress'] ?? []);
+  List<dynamic> get _quizzes =>
+      List<dynamic>.from(progressReport?['quiz_results'] ?? []);
+  List<dynamic> get _assignments =>
+      List<dynamic>.from(progressReport?['assignment_submissions'] ?? []);
+
+  int get _totalChapters => (_stats['total_chapters'] ?? 0) as int;
+  int get _completedChapters => (_stats['completed_chapters'] ?? 0) as int;
+  int get _inProgressChapters => (_stats['in_progress_chapters'] ?? 0) as int;
+  double get _overallPercentage =>
+      ((_stats['overall_percentage'] ?? 0) as num).toDouble();
+  int get _remainingChapters {
+    final remaining = _totalChapters - _completedChapters - _inProgressChapters;
+    return remaining < 0 ? 0 : remaining;
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: backgroundWhite(),
-      body: isLoading
-          ? _buildShimmerLoading()
-          : RefreshIndicator(
-              onRefresh: _loadProgressReport,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: padding(horizontal: 20, vertical: 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    space(40),
-                    
-                    // Header with Menu Button
-                    Row(
-                      children: [
-                        GestureDetector(
-                          onTap: () {
-                            drawerController.showDrawer();
-                          },
-                          child: Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: purplePrimary().withOpacity(0.1),
-                              borderRadius: borderRadius(radius: 10),
-                            ),
-                            child: Icon(
-                              Icons.menu,
-                              color: purplePrimary(),
-                            ),
-                          ),
-                        ),
-                        space(0, width: 15),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Dashboard',
-                                style: style24Bold(),
-                              ),
-                              Text(
-                                'Track your learning progress',
-                                style: style12Regular().copyWith(color: greyText()),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    
-                    space(25),
-                    
-                    // Overall Stats Cards
-                    if (progressReport != null && progressReport!['overall_stats'] != null)
-                      _buildOverallStats(progressReport!['overall_stats']),
-                    
-                    space(25),
-                    
-                    // Go to Textbooks Button
-                    _buildGoToTextbooksButton(),
-                    
-                    space(30),
-                    
-                    // Recent Chapter Progress
-                    if (progressReport != null && progressReport!['chapter_progress'] != null)
-                      _buildRecentChapters(progressReport!['chapter_progress']),
-                    
-                    space(25),
-                    
-                    // Recent Quiz Results
-                    if (progressReport != null && progressReport!['quiz_results'] != null)
-                      _buildQuizResults(progressReport!['quiz_results']),
-                    
-                    space(25),
-                    
-                    // Recent Assignment Submissions
-                    if (progressReport != null && progressReport!['assignment_submissions'] != null)
-                      _buildAssignmentSubmissions(progressReport!['assignment_submissions']),
-                    
-                    space(20),
+      backgroundColor: const Color(0xFFF7F8FA),
+      body: SafeArea(
+        child: isLoading && progressReport == null
+            ? _buildShimmerLoading()
+            : RefreshIndicator(
+                onRefresh: _loadProgressReport,
+                child: CustomScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    SliverToBoxAdapter(child: _topBar()),
+                    SliverToBoxAdapter(child: _hero()),
+                    SliverToBoxAdapter(child: _statsRow()),
+                    SliverToBoxAdapter(child: _quickActions()),
+                    SliverToBoxAdapter(child: _recentChaptersSection()),
+                    SliverToBoxAdapter(child: _recentQuizzesSection()),
+                    SliverToBoxAdapter(child: _recentAssignmentsSection()),
+                    const SliverToBoxAdapter(child: SizedBox(height: 32)),
                   ],
                 ),
               ),
-            ),
+      ),
     );
   }
 
-  Widget _buildOverallStats(Map<String, dynamic> stats) {
-    final totalChapters = stats['total_chapters'] ?? 0;
-    final completedChapters = stats['completed_chapters'] ?? 0;
-    final inProgressChapters = stats['in_progress_chapters'] ?? 0;
-    final overallPercentage = (stats['overall_percentage'] ?? 0.0).toDouble();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Overall Progress',
-          style: style18Bold(),
-        ),
-        space(15),
-        
-        // Progress Percentage Card
-        Container(
-          width: double.infinity,
-          padding: padding(horizontal: 20, vertical: 20),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [purplePrimary(), purplePrimary().withOpacity(0.7)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: borderRadius(radius: 16),
-            boxShadow: [
-              BoxShadow(
-                color: purplePrimary().withOpacity(0.3),
-                blurRadius: 15,
-                offset: const Offset(0, 5),
-              ),
-            ],
+  // ─────────── Top bar ───────────
+  Widget _topBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 16, 0),
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.menu, size: 28),
+            onPressed: () => drawerController.showDrawer(),
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Completion Rate',
-                      style: style14Regular().copyWith(color: Colors.white70),
-                    ),
-                    space(8),
-                    Text(
-                      '${overallPercentage.toStringAsFixed(1)}%',
-                      style: style24Bold().copyWith(color: Colors.white, fontSize: 32),
-                    ),
-                    space(8),
-                    LinearProgressIndicator(
-                      value: overallPercentage / 100,
-                      backgroundColor: Colors.white30,
-                      valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
-                      minHeight: 6,
-                      borderRadius: borderRadius(radius: 3),
-                    ),
-                  ],
-                ),
+          const SizedBox(width: 4),
+          Text('Dashboard', style: style18Bold().copyWith(fontSize: 20)),
+          const Spacer(),
+          GestureDetector(
+            onTap: () => locator<TextbookPageProvider>().goToNotices(),
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.grey[200]!),
               ),
-              space(0, width: 20),
-              Container(
-                width: 80,
-                height: 80,
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.2),
-                  shape: BoxShape.circle,
-                ),
-                child: Center(
-                  child: Icon(
-                    Icons.trending_up,
-                    size: 40,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ],
+              alignment: Alignment.center,
+              child: const Icon(Icons.notifications_none,
+                  color: Color(0xFF6366F1), size: 20),
+            ),
           ),
-        ),
-        
-        space(15),
-        
-        // Stats Grid
-        Row(
-          children: [
-            Expanded(
-              child: _buildStatCard(
-                'Total Chapters',
-                totalChapters.toString(),
-                Icons.book_outlined,
-                Colors.blue,
-              ),
-            ),
-            space(0, width: 12),
-            Expanded(
-              child: _buildStatCard(
-                'Completed',
-                completedChapters.toString(),
-                Icons.check_circle_outline,
-                Colors.green,
-              ),
-            ),
-          ],
-        ),
-        space(12),
-        Row(
-          children: [
-            Expanded(
-              child: _buildStatCard(
-                'In Progress',
-                inProgressChapters.toString(),
-                Icons.hourglass_empty,
-                Colors.orange,
-              ),
-            ),
-            space(0, width: 12),
-            Expanded(
-              child: _buildStatCard(
-                'Remaining',
-                (totalChapters - completedChapters - inProgressChapters).toString(),
-                Icons.pending_outlined,
-                Colors.grey,
-              ),
-            ),
-          ],
-        ),
-      ],
+        ],
+      ),
     );
   }
 
-  Widget _buildStatCard(String label, String value, IconData icon, Color color) {
+  // ─────────── Hero ───────────
+  Widget _hero() {
     return Container(
-      padding: padding(horizontal: 16, vertical: 16),
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: borderRadius(radius: 12),
-        border: Border.all(color: greyE7),
+        gradient: const LinearGradient(
+          colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(14),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
+              color: const Color(0xFF6366F1).withOpacity(0.22),
+              blurRadius: 14,
+              offset: const Offset(0, 6)),
         ],
       ),
       child: Column(
@@ -290,111 +169,257 @@ class _TextbookDashboardPageState extends State<TextbookDashboardPage> {
         children: [
           Row(
             children: [
+              // Avatar circle with initial
               Container(
-                width: 36,
-                height: 36,
+                width: 48,
+                height: 48,
                 decoration: BoxDecoration(
-                  color: color.withOpacity(0.1),
-                  borderRadius: borderRadius(radius: 8),
+                  color: Colors.white.withOpacity(0.22),
+                  shape: BoxShape.circle,
                 ),
-                child: Icon(icon, color: color, size: 20),
+                alignment: Alignment.center,
+                child: Text(
+                  studentName.isNotEmpty
+                      ? studentName.substring(0, 1).toUpperCase()
+                      : 'S',
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold),
+                ),
               ),
-              const Spacer(),
-              Text(
-                value,
-                style: style20Bold().copyWith(color: color),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Welcome back',
+                        style: TextStyle(
+                            color: Colors.white70, fontSize: 12)),
+                    const SizedBox(height: 2),
+                    Text(studentName,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text('${_overallPercentage.toStringAsFixed(0)}%',
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold)),
+                  const Text('Overall',
+                      style:
+                          TextStyle(color: Colors.white70, fontSize: 10)),
+                ],
               ),
             ],
           ),
-          space(10),
-          Text(
-            label,
-            style: style12Regular().copyWith(color: greyText()),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('$_completedChapters of $_totalChapters chapters completed',
+                  style: const TextStyle(
+                      color: Colors.white70, fontSize: 11)),
+              if (_inProgressChapters > 0)
+                Text('$_inProgressChapters in progress',
+                    style: const TextStyle(
+                        color: Colors.white70, fontSize: 11)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: LinearProgressIndicator(
+              value: (_overallPercentage / 100).clamp(0.0, 1.0),
+              backgroundColor: Colors.white.withOpacity(0.25),
+              valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+              minHeight: 6,
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildGoToTextbooksButton() {
-    return SizedBox(
-      width: double.infinity,
-      child: GestureDetector(
-        onTap: () {
-          locator<TextbookPageProvider>().goToTextbookList();
-        },
-        child: Container(
-          height: 56,
-          decoration: BoxDecoration(
-            color: green77(),
-            borderRadius: borderRadius(radius: 12),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+  // ─────────── Stats row (4 cards) ───────────
+  Widget _statsRow() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          Expanded(
+              child: _statCard('$_totalChapters', 'Total\nChapters',
+                  Icons.list_alt, const Color(0xFF6366F1))),
+          const SizedBox(width: 8),
+          Expanded(
+              child: _statCard('$_completedChapters', 'Completed',
+                  Icons.check_circle, const Color(0xFF10B981))),
+          const SizedBox(width: 8),
+          Expanded(
+              child: _statCard('$_inProgressChapters', 'In Progress',
+                  Icons.play_circle, const Color(0xFFF59E0B))),
+          const SizedBox(width: 8),
+          Expanded(
+              child: _statCard('$_remainingChapters', 'Remaining',
+                  Icons.pending_outlined, Colors.grey)),
+        ],
+      ),
+    );
+  }
+
+  Widget _statCard(String value, String label, IconData icon, Color color) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey[200]!),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 18),
+          const SizedBox(height: 8),
+          Text(value, style: style18Bold().copyWith(fontSize: 18)),
+          const SizedBox(height: 2),
+          Text(label,
+              style: style12Regular()
+                  .copyWith(color: Colors.grey[600], fontSize: 10)),
+        ],
+      ),
+    );
+  }
+
+  // ─────────── Quick actions ───────────
+  Widget _quickActions() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Quick Actions', style: style16Bold().copyWith(fontSize: 15)),
+          const SizedBox(height: 10),
+          Row(
             children: [
-              const Icon(Icons.menu_book, color: Colors.white),
-              space(0, width: 10),
-              Text(
-                'Browse Textbooks',
-                style: style16Bold().copyWith(color: Colors.white),
-              ),
+              Expanded(
+                  child: _actionTile(
+                'Textbooks',
+                Icons.menu_book,
+                const Color(0xFF6366F1),
+                () => locator<TextbookPageProvider>().goToTextbookList(),
+              )),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: _actionTile(
+                'Assignments',
+                Icons.assignment,
+                const Color(0xFFF59E0B),
+                () => locator<TextbookPageProvider>().goToAssignments(),
+              )),
             ],
           ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                  child: _actionTile(
+                'Quizzes',
+                Icons.quiz,
+                const Color(0xFF3B82F6),
+                () => locator<TextbookPageProvider>().goToQuizzes(),
+              )),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: _actionTile(
+                'Progress',
+                Icons.analytics_outlined,
+                const Color(0xFF10B981),
+                () => locator<TextbookPageProvider>().goToProgressReport(),
+              )),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _actionTile(String label, IconData icon, Color color, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withOpacity(0.25)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              alignment: Alignment.center,
+              child: Icon(icon, color: color, size: 20),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(label,
+                  style: style14Bold().copyWith(fontSize: 13),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
+            ),
+            Icon(Icons.chevron_right, size: 20, color: Colors.grey[400]),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildRecentChapters(List<dynamic> chapters) {
-    if (chapters.isEmpty) return const SizedBox.shrink();
-
-    final recentChapters = chapters.take(5).toList();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Recent Chapters',
-              style: style18Bold(),
-            ),
-            if (chapters.length > 5)
-              TextButton(
-                onPressed: () {
-                  // View all chapters
-                },
-                child: Text(
-                  'View All',
-                  style: style12Medium().copyWith(color: purplePrimary()),
-                ),
-              ),
-          ],
-        ),
-        space(12),
-        ...recentChapters.map((chapter) => _buildChapterProgressCard(chapter)).toList(),
-      ],
+  // ─────────── Recent chapters ───────────
+  Widget _recentChaptersSection() {
+    if (_chapters.isEmpty) return const SizedBox.shrink();
+    final recent = _chapters.take(4).toList();
+    return _section(
+      title: 'Recent Chapters',
+      viewAll: () => locator<TextbookPageProvider>().goToProgressReport(),
+      child: Column(
+        children: recent.map((c) => _chapterRow(c)).toList(),
+      ),
     );
   }
 
-  Widget _buildChapterProgressCard(Map<String, dynamic> chapter) {
-    final title = chapter['chapter_title'] ?? '';
-    final textbookTitle = chapter['textbook_title'] ?? '';
-    final percentage = (chapter['percentage'] ?? 0).toDouble();
-    final status = chapter['status'] ?? '';
-    final chapterId = chapter['chapter_id'];
-    final textbookId = chapter['textbook_id'];
+  Widget _chapterRow(dynamic c) {
+    final title = (c['chapter_title'] ?? '').toString();
+    final textbook = (c['textbook_title'] ?? '').toString();
+    final percentage = ((c['percentage'] ?? 0) as num).toDouble();
+    final status = (c['status'] ?? '').toString();
+    final chapterId = c['chapter_id'];
+    final textbookId = c['textbook_id'];
 
-    Color statusColor = Colors.grey;
-    IconData statusIcon = Icons.circle;
-
+    Color statusColor;
+    IconData statusIcon;
     if (status == 'completed') {
-      statusColor = Colors.green;
+      statusColor = const Color(0xFF10B981);
       statusIcon = Icons.check_circle;
     } else if (status == 'in-progress') {
-      statusColor = Colors.orange;
-      statusIcon = Icons.hourglass_empty;
+      statusColor = const Color(0xFFF59E0B);
+      statusIcon = Icons.play_circle;
+    } else {
+      statusColor = Colors.grey;
+      statusIcon = Icons.circle_outlined;
     }
 
     return GestureDetector(
@@ -408,295 +433,347 @@ class _TextbookDashboardPageState extends State<TextbookDashboardPage> {
         }
       },
       child: Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: padding(horizontal: 16, vertical: 14),
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.grey[200]!),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(statusIcon, size: 18, color: statusColor),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title,
+                          style: style14Bold().copyWith(fontSize: 13),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis),
+                      if (textbook.isNotEmpty)
+                        Text(textbook,
+                            style: style12Regular().copyWith(
+                                color: Colors.grey[600], fontSize: 11),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
+                    ],
+                  ),
+                ),
+                Text('${percentage.toStringAsFixed(0)}%',
+                    style: style14Bold()
+                        .copyWith(color: statusColor, fontSize: 13)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: (percentage / 100).clamp(0.0, 1.0),
+                backgroundColor: Colors.grey[200],
+                valueColor: AlwaysStoppedAnimation<Color>(statusColor),
+                minHeight: 5,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ─────────── Recent quizzes ───────────
+  Widget _recentQuizzesSection() {
+    if (_quizzes.isEmpty) return const SizedBox.shrink();
+    final recent = _quizzes.take(3).toList();
+    return _section(
+      title: 'Recent Quiz Results',
+      viewAll: () => locator<TextbookPageProvider>().goToQuizzes(),
+      child: Column(children: recent.map((q) => _quizRow(q)).toList()),
+    );
+  }
+
+  Widget _quizRow(dynamic q) {
+    final title = (q['quiz_title'] ?? '').toString();
+    final chapter = (q['chapter_title'] ?? '').toString();
+    final pct = ((q['percentage'] ?? 0) as num).toDouble();
+    final userGrade = q['user_grade'] ?? 0;
+    final totalGrade = q['total_grade'] ?? 0;
+    final passed = pct >= 50;
+    final statusColor =
+        passed ? const Color(0xFF10B981) : const Color(0xFFEF4444);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: borderRadius(radius: 12),
-        border: Border.all(color: greyE7),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey[200]!),
       ),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: const Color(0xFF3B82F6).withOpacity(0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.quiz,
+                color: Color(0xFF3B82F6), size: 20),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: style14Bold().copyWith(fontSize: 13),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+                if (chapter.isNotEmpty)
+                  Text(chapter,
+                      style: style12Regular().copyWith(
+                          color: Colors.grey[600], fontSize: 11),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+              ],
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text('$userGrade/$totalGrade',
+                  style: style14Bold()
+                      .copyWith(color: statusColor, fontSize: 13)),
+              Text('${pct.toStringAsFixed(0)}%',
+                  style: style12Regular().copyWith(
+                      color: statusColor, fontSize: 11)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ─────────── Recent assignments ───────────
+  Widget _recentAssignmentsSection() {
+    if (_assignments.isEmpty) return const SizedBox.shrink();
+    final recent = _assignments.take(3).toList();
+    return _section(
+      title: 'Recent Assignments',
+      viewAll: () => locator<TextbookPageProvider>().goToAssignments(),
+      child: Column(children: recent.map((a) => _assignmentRow(a)).toList()),
+    );
+  }
+
+  Widget _assignmentRow(dynamic a) {
+    final title = (a['assignment_title'] ?? '').toString();
+    final chapter = (a['chapter_title'] ?? '').toString();
+    final status = (a['status'] ?? '').toString().toLowerCase();
+    final grade = a['grade'];
+
+    Color statusColor;
+    String statusLabel;
+    IconData statusIcon;
+    switch (status) {
+      case 'passed':
+        statusColor = const Color(0xFF10B981);
+        statusLabel = 'Passed';
+        statusIcon = Icons.check_circle;
+        break;
+      case 'failed':
+        statusColor = const Color(0xFFEF4444);
+        statusLabel = 'Failed';
+        statusIcon = Icons.cancel;
+        break;
+      case 'resubmit':
+        statusColor = const Color(0xFFF59E0B);
+        statusLabel = 'Resubmit';
+        statusIcon = Icons.replay;
+        break;
+      default:
+        statusColor = const Color(0xFF3B82F6);
+        statusLabel = status.isEmpty
+            ? 'Submitted'
+            : status[0].toUpperCase() + status.substring(1);
+        statusIcon = Icons.upload_file;
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey[200]!),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: const Color(0xFFF59E0B).withOpacity(0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.assignment,
+                color: Color(0xFFF59E0B), size: 20),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: style14Bold().copyWith(fontSize: 13),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+                if (chapter.isNotEmpty)
+                  Text(chapter,
+                      style: style12Regular().copyWith(
+                          color: Colors.grey[600], fontSize: 11),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+              ],
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: statusColor.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(statusIcon, size: 10, color: statusColor),
+                    const SizedBox(width: 3),
+                    Text(statusLabel,
+                        style: TextStyle(
+                            color: statusColor,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+              if (grade != null) ...[
+                const SizedBox(height: 4),
+                Text('Grade: $grade',
+                    style: style12Bold()
+                        .copyWith(color: statusColor, fontSize: 11)),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ─────────── Section scaffold ───────────
+  Widget _section(
+      {required String title,
+      required VoidCallback viewAll,
+      required Widget child}) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              Text(title, style: style16Bold().copyWith(fontSize: 15)),
+              const Spacer(),
+              GestureDetector(
+                onTap: viewAll,
+                child: Row(
                   children: [
-                    Text(
-                      title,
-                      style: style14Bold(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    space(4),
-                    Text(
-                      textbookTitle,
-                      style: style12Regular().copyWith(color: greyText()),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    Text('View All',
+                        style: style12Bold()
+                            .copyWith(color: const Color(0xFF6366F1))),
+                    const Icon(Icons.chevron_right,
+                        size: 16, color: Color(0xFF6366F1)),
                   ],
                 ),
               ),
-              space(0, width: 10),
-              Icon(statusIcon, color: statusColor, size: 20),
             ],
           ),
-          space(12),
+          const SizedBox(height: 10),
+          child,
+        ],
+      ),
+    );
+  }
+
+  // ─────────── Shimmer ───────────
+  Widget _buildShimmerLoading() {
+    return Shimmer.fromColors(
+      baseColor: Colors.grey[200]!,
+      highlightColor: Colors.grey[100]!,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const SizedBox(height: 24),
+          Container(
+              height: 110,
+              decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14))),
+          const SizedBox(height: 16),
           Row(
             children: [
               Expanded(
-                child: LinearProgressIndicator(
-                  value: percentage / 100,
-                  backgroundColor: greyE7,
-                  valueColor: AlwaysStoppedAnimation<Color>(statusColor),
-                  minHeight: 6,
-                  borderRadius: borderRadius(radius: 3),
-                ),
-              ),
-              space(0, width: 10),
-              Text(
-                '${percentage.toInt()}%',
-                style: style12Bold().copyWith(color: statusColor),
-              ),
+                  child: Container(
+                      height: 90,
+                      decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12)))),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: Container(
+                      height: 90,
+                      decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12)))),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: Container(
+                      height: 90,
+                      decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12)))),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: Container(
+                      height: 90,
+                      decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12)))),
             ],
           ),
-        ],
-      ),
-    ),
-    );
-  }
-
-  Widget _buildQuizResults(List<dynamic> quizzes) {
-    if (quizzes.isEmpty) return const SizedBox.shrink();
-
-    final recentQuizzes = quizzes.take(3).toList();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Recent Quiz Results',
-          style: style18Bold(),
-        ),
-        space(12),
-        ...recentQuizzes.map((quiz) => _buildQuizResultCard(quiz)).toList(),
-      ],
-    );
-  }
-
-  Widget _buildQuizResultCard(Map<String, dynamic> quiz) {
-    final title = quiz['quiz_title'] ?? '';
-    final chapterTitle = quiz['chapter_title'] ?? '';
-    final userGrade = quiz['user_grade'] ?? 0;
-    final totalGrade = quiz['total_grade'] ?? 0;
-    final percentage = (quiz['percentage'] ?? 0).toDouble();
-    final status = quiz['status'] ?? '';
-
-    Color statusColor = percentage >= 50 ? Colors.green : Colors.red;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: padding(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: borderRadius(radius: 12),
-        border: Border.all(color: purplePrimary().withOpacity(0.2)),
-      ),
-      child: Row(
-        children: [
+          const SizedBox(height: 20),
           Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: purplePrimary().withOpacity(0.1),
-              borderRadius: borderRadius(radius: 10),
-            ),
-            child: Icon(Icons.quiz_outlined, color: purplePrimary(), size: 24),
-          ),
-          space(0, width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: style14Bold(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                space(4),
-                Text(
-                  chapterTitle,
-                  style: style12Regular().copyWith(color: greyText()),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          space(0, width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '$userGrade/$totalGrade',
-                style: style14Bold().copyWith(color: statusColor),
-              ),
-              space(2),
-              Text(
-                '${percentage.toInt()}%',
-                style: style12Regular().copyWith(color: statusColor),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAssignmentSubmissions(List<dynamic> assignments) {
-    if (assignments.isEmpty) return const SizedBox.shrink();
-
-    final recentAssignments = assignments.take(3).toList();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Recent Assignments',
-          style: style18Bold(),
-        ),
-        space(12),
-        ...recentAssignments.map((assignment) => _buildAssignmentCard(assignment)).toList(),
-      ],
-    );
-  }
-
-  Widget _buildAssignmentCard(Map<String, dynamic> assignment) {
-    final title = assignment['assignment_title'] ?? '';
-    final chapterTitle = assignment['chapter_title'] ?? '';
-    final grade = assignment['grade'] ?? 0;
-    final status = assignment['status'] ?? '';
-
-    Color statusColor = Colors.blue;
-    String statusText = status.toUpperCase();
-    
-    if (status == 'graded') {
-      statusColor = Colors.green;
-    } else if (status == 'pending') {
-      statusColor = Colors.orange;
-    }
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: padding(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: borderRadius(radius: 12),
-        border: Border.all(color: bluePrimary().withOpacity(0.2)),
-      ),
-      child: Row(
-        children: [
+              height: 80,
+              decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12))),
+          const SizedBox(height: 10),
           Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: bluePrimary().withOpacity(0.1),
-              borderRadius: borderRadius(radius: 10),
-            ),
-            child: Icon(Icons.assignment_outlined, color: bluePrimary(), size: 24),
-          ),
-          space(0, width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: style14Bold(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                space(4),
-                Text(
-                  chapterTitle,
-                  style: style12Regular().copyWith(color: greyText()),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          space(0, width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: statusColor.withOpacity(0.1),
-                  borderRadius: borderRadius(radius: 6),
-                ),
-                child: Text(
-                  statusText,
-                  style: style10Bold().copyWith(color: statusColor),
-                ),
-              ),
-              if (status == 'graded') ...[
-                space(4),
-                Text(
-                  'Grade: $grade',
-                  style: style12Bold().copyWith(color: statusColor),
-                ),
-              ],
-            ],
-          ),
+              height: 80,
+              decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12))),
         ],
-      ),
-    );
-  }
-
-  Widget _buildShimmerLoading() {
-    return Shimmer.fromColors(
-      baseColor: greyE7,
-      highlightColor: greyF8,
-      child: Padding(
-        padding: padding(horizontal: 20, vertical: 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            space(40),
-            Container(
-              width: 150,
-              height: 30,
-              decoration: BoxDecoration(
-                color: greyF0,
-                borderRadius: borderRadius(radius: 8),
-              ),
-            ),
-            space(20),
-            Container(
-              width: double.infinity,
-              height: 150,
-              decoration: BoxDecoration(
-                color: greyF0,
-                borderRadius: borderRadius(radius: 16),
-              ),
-            ),
-            space(20),
-            Container(
-              width: double.infinity,
-              height: 120,
-              decoration: BoxDecoration(
-                color: greyF0,
-                borderRadius: borderRadius(radius: 12),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

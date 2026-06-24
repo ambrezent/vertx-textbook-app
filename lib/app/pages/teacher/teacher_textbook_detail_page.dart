@@ -8,6 +8,7 @@ import 'package:webinar/app/services/textbook_service/teacher_auth_service.dart'
 import 'package:webinar/app/widgets/main_widget/home_widget/single_course_widget/pod_video_player.dart';
 import 'package:webinar/common/common.dart';
 import 'package:webinar/common/utils/constants.dart';
+import 'package:webinar/common/utils/html_utils.dart';
 import 'package:webinar/config/colors.dart';
 import 'package:webinar/config/styles.dart';
 import 'package:webinar/utils/util.dart';
@@ -138,7 +139,7 @@ class _TeacherTextbookDetailPageState extends State<TeacherTextbookDetailPage> {
                                       if (textbookData!['description'] != null && textbookData!['description'].toString().isNotEmpty) ...[
                                         space(8),
                                         Text(
-                                          textbookData!['description'],
+                                          HtmlUtils.stripTags(textbookData!['description']),
                                           style: style12Regular().copyWith(color: Colors.white70),
                                           maxLines: 3,
                                           overflow: TextOverflow.ellipsis,

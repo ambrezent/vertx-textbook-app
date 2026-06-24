@@ -5,6 +5,7 @@ import 'package:webinar/common/common.dart';
 import 'package:webinar/common/components.dart';
 import 'package:webinar/common/enums/error_enum.dart';
 import 'package:webinar/common/utils/app_text.dart';
+import 'package:webinar/common/utils/html_utils.dart';
 import 'package:webinar/config/colors.dart';
 import 'package:webinar/config/styles.dart';
 import 'package:shimmer/shimmer.dart';
@@ -210,7 +211,7 @@ class _TextbookAssignmentDetailPageState
                 border: Border.all(color: Colors.grey[200]!),
               ),
               child: Text(
-                assignmentData!['description'],
+                HtmlUtils.stripTags(assignmentData!['description']),
                 style: style14Regular().copyWith(height: 1.5),
               ),
             ),
@@ -355,22 +356,36 @@ class _TextbookAssignmentDetailPageState
   }
 
   Widget _buildSubmissionCard(Map<String, dynamic> submission) {
-    final status = submission['status'] ?? 'pending';
+    final status = submission['status'] ?? 'submitted';
     Color statusColor;
     IconData statusIcon;
+    String statusLabel;
 
     switch (status) {
-      case 'graded':
+      case 'passed':
         statusColor = green77();
         statusIcon = Icons.check_circle;
+        statusLabel = 'PASSED';
         break;
-      case 'pending':
+      case 'failed':
+        statusColor = Colors.red;
+        statusIcon = Icons.cancel;
+        statusLabel = 'FAILED';
+        break;
+      case 'resubmit':
         statusColor = Colors.orange;
-        statusIcon = Icons.pending;
+        statusIcon = Icons.replay;
+        statusLabel = 'RESUBMIT';
+        break;
+      case 'submitted':
+        statusColor = bluePrimary();
+        statusIcon = Icons.access_time;
+        statusLabel = 'SUBMITTED';
         break;
       default:
-        statusColor = bluePrimary();
+        statusColor = Colors.grey;
         statusIcon = Icons.info;
+        statusLabel = status.toString().toUpperCase();
     }
 
     return Container(
@@ -397,7 +412,7 @@ class _TextbookAssignmentDetailPageState
                   borderRadius: borderRadius(radius: 20),
                 ),
                 child: Text(
-                  status.toString().toUpperCase(),
+                  statusLabel,
                   style: style10Regular().copyWith(
                     color: statusColor,
                     fontWeight: FontWeight.bold,
@@ -426,8 +441,8 @@ class _TextbookAssignmentDetailPageState
             ),
             space(6),
           ],
-          if (submission['feedback'] != null &&
-              submission['feedback'].toString().isNotEmpty) ...[
+          if ((submission['teacher_feedback'] ?? submission['feedback']) != null &&
+              (submission['teacher_feedback'] ?? submission['feedback']).toString().isNotEmpty) ...[
             space(8),
             Container(
               width: double.infinity,
@@ -441,7 +456,34 @@ class _TextbookAssignmentDetailPageState
                 children: [
                   Text('Feedback', style: style12Bold().copyWith(color: greyText())),
                   space(4),
-                  Text(submission['feedback'], style: style14Regular()),
+                  Text(submission['teacher_feedback'] ?? submission['feedback'] ?? '', style: style14Regular()),
+                ],
+              ),
+            ),
+          ],
+          // Resubmit notice
+          if (status == 'resubmit' || status == 'failed') ...[
+            space(12),
+            Container(
+              width: double.infinity,
+              padding: padding(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.orange[50],
+                borderRadius: borderRadius(radius: 8),
+                border: Border.all(color: Colors.orange[200]!),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline, color: Colors.orange[700], size: 20),
+                  space(0, width: 8),
+                  Expanded(
+                    child: Text(
+                      status == 'resubmit'
+                          ? 'Your teacher has requested you to resubmit this assignment.'
+                          : 'You did not pass. You may resubmit your assignment below.',
+                      style: style12Regular().copyWith(color: Colors.orange[800]),
+                    ),
+                  ),
                 ],
               ),
             ),

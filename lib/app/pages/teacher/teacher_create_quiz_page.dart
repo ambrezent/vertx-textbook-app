@@ -17,6 +17,8 @@ class _TeacherCreateQuizPageState extends State<TeacherCreateQuizPage> {
   int currentStep = 0; // 0 = quiz details, 1 = questions
   List<dynamic> textbooks = [];
 
+  // Subject filter (filters textbook list)
+  int? selectedSubjectId;
   Map<String, dynamic>? selectedTextbook;
   Map<String, dynamic>? selectedChapter;
 
@@ -25,6 +27,13 @@ class _TeacherCreateQuizPageState extends State<TeacherCreateQuizPage> {
   final _timeLimitController = TextEditingController();
   final _passMarkController = TextEditingController(text: '50');
   final _attemptsController = TextEditingController();
+  final _expiryDaysController = TextEditingController();
+  final _displayNumberOfQuestionsController = TextEditingController();
+
+  // Toggles matching web quiz form
+  bool displayQuestionsRandomly = false;
+  bool displayLimitedQuestions = false;
+  bool certificateEnabled = false;
 
   // Questions list - each is a map with title, type, grade, correct (for t/f), answers (for multiple)
   List<Map<String, dynamic>> questions = [];
@@ -42,7 +51,28 @@ class _TeacherCreateQuizPageState extends State<TeacherCreateQuizPage> {
     _timeLimitController.dispose();
     _passMarkController.dispose();
     _attemptsController.dispose();
+    _expiryDaysController.dispose();
+    _displayNumberOfQuestionsController.dispose();
     super.dispose();
+  }
+
+  // Distinct subjects derived from the textbook list
+  List<Map<String, dynamic>> get _subjects {
+    final map = <int, Map<String, dynamic>>{};
+    for (final tb in textbooks) {
+      final id = tb['subject_id'];
+      if (id is! int) continue;
+      map.putIfAbsent(id, () => {
+            'id': id,
+            'name': (tb['subject_name'] ?? '').toString(),
+          });
+    }
+    return map.values.toList();
+  }
+
+  List<dynamic> get _filteredTextbooks {
+    if (selectedSubjectId == null) return textbooks;
+    return textbooks.where((t) => t['subject_id'] == selectedSubjectId).toList();
   }
 
   Future<void> _loadTextbooks() async {
@@ -379,6 +409,9 @@ class _TeacherCreateQuizPageState extends State<TeacherCreateQuizPage> {
       'title': _titleController.text.trim(),
       'description': _descriptionController.text.trim(),
       'pass_mark': int.tryParse(_passMarkController.text) ?? 50,
+      'display_questions_randomly': displayQuestionsRandomly,
+      'display_limited_questions': displayLimitedQuestions,
+      'certificate': certificateEnabled,
       'questions': questions,
     };
     if (_timeLimitController.text.trim().isNotEmpty) {
@@ -386,6 +419,14 @@ class _TeacherCreateQuizPageState extends State<TeacherCreateQuizPage> {
     }
     if (_attemptsController.text.trim().isNotEmpty) {
       body['attempts'] = int.tryParse(_attemptsController.text);
+    }
+    if (_expiryDaysController.text.trim().isNotEmpty) {
+      body['expiry_days'] = int.tryParse(_expiryDaysController.text);
+    }
+    if (displayLimitedQuestions &&
+        _displayNumberOfQuestionsController.text.trim().isNotEmpty) {
+      body['display_number_of_questions'] =
+          int.tryParse(_displayNumberOfQuestionsController.text);
     }
 
     final result = await TeacherService.createQuiz(body);
@@ -449,12 +490,47 @@ class _TeacherCreateQuizPageState extends State<TeacherCreateQuizPage> {
           ),
           space(24),
 
+          Text('Subject', style: style14Bold()),
+          space(6),
+          _buildDropdown<int?>(
+            hint: 'Select a subject to filter textbooks',
+            value: selectedSubjectId,
+            items: [
+              DropdownMenuItem<int?>(
+                value: null,
+                child: Text('All Subjects',
+                    style: style14Regular(), overflow: TextOverflow.ellipsis),
+              ),
+              ..._subjects.map((s) => DropdownMenuItem<int?>(
+                    value: s['id'] as int,
+                    child: Text((s['name'] ?? '').toString(),
+                        style: style14Regular(), overflow: TextOverflow.ellipsis),
+                  )),
+            ],
+            onChanged: (val) {
+              setState(() {
+                selectedSubjectId = val;
+                // Reset textbook + chapter when subject changes
+                if (selectedTextbook != null &&
+                    val != null &&
+                    selectedTextbook!['subject_id'] != val) {
+                  selectedTextbook = null;
+                  selectedChapter = null;
+                }
+              });
+            },
+          ),
+          space(4),
+          Text('Select a subject to filter textbooks',
+              style: style12Regular().copyWith(color: Colors.grey[600])),
+          space(16),
+
           Text('Textbook *', style: style14Bold()),
           space(6),
           _buildDropdown<Map<String, dynamic>>(
             hint: 'Select Textbook',
             value: selectedTextbook,
-            items: textbooks.map((t) => DropdownMenuItem(
+            items: _filteredTextbooks.map((t) => DropdownMenuItem(
               value: t as Map<String, dynamic>,
               child: Text(t['title'] ?? '', style: style14Regular(), overflow: TextOverflow.ellipsis),
             )).toList(),
@@ -517,9 +593,76 @@ class _TeacherCreateQuizPageState extends State<TeacherCreateQuizPage> {
           ),
           space(16),
 
-          Text('Max Attempts', style: style14Bold()),
-          space(6),
-          TextField(controller: _attemptsController, keyboardType: TextInputType.number, decoration: _inputDecoration('Unlimited (optional)')),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Max Attempts', style: style14Bold()),
+                    space(6),
+                    TextField(
+                        controller: _attemptsController,
+                        keyboardType: TextInputType.number,
+                        decoration: _inputDecoration('Unlimited')),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Expiry Days', style: style14Bold()),
+                    space(6),
+                    TextField(
+                        controller: _expiryDaysController,
+                        keyboardType: TextInputType.number,
+                        decoration: _inputDecoration('No expiry')),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          space(4),
+          Text('Leave empty for unlimited / no expiry',
+              style: style12Regular().copyWith(color: Colors.grey[600])),
+          space(20),
+
+          // Display settings
+          Text('Display Settings', style: style14Bold()),
+          space(10),
+
+          _buildSwitchTile(
+            title: 'Display Questions Randomly',
+            subtitle: 'Shuffle question order for each student',
+            value: displayQuestionsRandomly,
+            onChanged: (v) => setState(() => displayQuestionsRandomly = v),
+          ),
+          space(10),
+          _buildSwitchTile(
+            title: 'Display Limited Questions',
+            subtitle: 'Show only a subset of questions each attempt',
+            value: displayLimitedQuestions,
+            onChanged: (v) => setState(() => displayLimitedQuestions = v),
+          ),
+          if (displayLimitedQuestions) ...[
+            space(10),
+            Text('Number of Questions to Display', style: style14Bold()),
+            space(6),
+            TextField(
+              controller: _displayNumberOfQuestionsController,
+              keyboardType: TextInputType.number,
+              decoration: _inputDecoration('e.g., 10'),
+            ),
+          ],
+          space(10),
+          _buildSwitchTile(
+            title: 'Award Certificate',
+            subtitle: 'Issue a certificate on passing the quiz',
+            value: certificateEnabled,
+            onChanged: (v) => setState(() => certificateEnabled = v),
+          ),
           space(32),
 
           SizedBox(
@@ -756,6 +899,43 @@ class _TeacherCreateQuizPageState extends State<TeacherCreateQuizPage> {
         space(4),
         Text(label, style: TextStyle(fontSize: 10, color: isActive ? Colors.orange[800] : Colors.grey, fontWeight: isActive ? FontWeight.w600 : FontWeight.normal)),
       ],
+    );
+  }
+
+  Widget _buildSwitchTile({
+    required String title,
+    required String subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: Colors.grey[300]!),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: style14Bold()),
+                const SizedBox(height: 2),
+                Text(subtitle,
+                    style: style12Regular()
+                        .copyWith(color: Colors.grey[600], fontSize: 11)),
+              ],
+            ),
+          ),
+          Switch(
+            value: value,
+            activeColor: Colors.orange,
+            onChanged: onChanged,
+          ),
+        ],
+      ),
     );
   }
 

@@ -9,8 +9,12 @@ class TextbookAuthService {
 
   static Future<bool> login(String email, String password) async {
     try {
+      final url = '${Constants.baseUrl}login';
+      print('Student login URL: $url');
+      print('Student login email: $email');
+
       final response = await postRawJson(
-        '${Constants.baseUrl}login',
+        url,
         headers: {
           'Accept': 'application/json',
           'x-api-key': Constants.apiKey,
@@ -21,6 +25,9 @@ class TextbookAuthService {
           'password': password,
         },
       );
+
+      print('Student login status: ${response.statusCode}');
+      print('Student login response: ${response.body}');
 
       if (response.statusCode == 200) {
         final responseData = jsonDecode(response.body);
@@ -41,7 +48,7 @@ class TextbookAuthService {
 
       return false;
     } catch (e) {
-      print('Textbook login error: $e');
+      print('Student login error: $e');
       return false;
     }
   }

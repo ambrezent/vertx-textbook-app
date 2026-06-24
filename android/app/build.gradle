@@ -29,7 +29,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace "com.vertxlearning.app"
+    namespace "com.vertxtextbook.app"
     compileSdk 36
     ndkVersion "26.1.10909125"
 
@@ -52,7 +52,7 @@ android {
     
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId "com.vertxlearning.app"
+        applicationId "com.vertxtextbook.app"
         minSdkVersion flutter.minSdkVersion
         targetSdkVersion 35
         versionCode flutterVersionCode.toInteger()
